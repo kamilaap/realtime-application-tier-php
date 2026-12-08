@@ -1,0 +1,137 @@
+<?php
+
+require_once __DIR__ . '/../config/Config.php';
+require_once __DIR__ . '/../config/Database.php';
+
+class LaporanDAO
+{
+    private PDO $db;
+
+    public function __construct(?PDO $db = null)
+    {
+        if ($db !== null) {
+            $this->db = $db;
+        } else {
+            $database = new Database();
+            $this->db = $database->getConnection();
+        }
+    }
+
+    public function getRingkasanLaporan(string $startDate, string $endDate): array
+    {
+        $sql = "SELECT
+                    COUNT(b.id) AS total_booking,
+                    COALESCE(SUM(CASE WHEN sp.nama_status = 'Lunas' THEN 1 ELSE 0 END), 0) AS booking_lunas,
+                    COALESCE(SUM(CASE WHEN sp.nama_status = 'Lunas' THEN COALESCE(p.jumlah_bayar, b.total_harga) ELSE 0 END), 0) AS pendapatan_diterima,
+                    COALESCE(SUM(CASE WHEN sp.nama_status <> 'Lunas' OR sp.nama_status IS NULL THEN 1 ELSE 0 END), 0) AS booking_belum_dibayar,
+                    COALESCE(SUM(CASE WHEN sp.nama_status <> 'Lunas' OR sp.nama_status IS NULL THEN b.total_harga ELSE 0 END), 0) AS total_tagihan_belum_dibayar
+                FROM booking b
+                JOIN status_booking sb ON b.id_status = sb.id
+                LEFT JOIN pembayaran p ON p.id_booking = b.id
+                LEFT JOIN status_pembayaran sp ON p.id_status_bayar = sp.id
+                WHERE b.tanggal_main BETWEEN :start_date AND :end_date
+                  AND sb.nama_status <> 'Dibatalkan'";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+        ]);
+        $row = $stmt->fetch() ?: [];
+
+        return [
+            'total_booking' => (int) ($row['total_booking'] ?? 0),
+            'booking_lunas' => (int) ($row['booking_lunas'] ?? 0),
+            'pendapatan_diterima' => (float) ($row['pendapatan_diterima'] ?? 0.0),
+            'booking_belum_dibayar' => (int) ($row['booking_belum_dibayar'] ?? 0),
+            'total_tagihan_belum_dibayar' => (float) ($row['total_tagihan_belum_dibayar'] ?? 0.0),
+        ];
+    }
+
+    public function getPendapatanHarian(string $startDate, string $endDate): array
+    {
+        $sql = "SELECT
+                    b.tanggal_main AS tanggal,
+                    COALESCE(SUM(CASE WHEN sp.nama_status = 'Lunas' THEN COALESCE(p.jumlah_bayar, b.total_harga) ELSE 0 END), 0) AS pendapatan,
+                    COUNT(b.id) AS total_booking
+                FROM booking b
+                JOIN status_booking sb ON b.id_status = sb.id
+                LEFT JOIN pembayaran p ON p.id_booking = b.id
+                LEFT JOIN status_pembayaran sp ON p.id_status_bayar = sp.id
+                WHERE b.tanggal_main BETWEEN :start_date AND :end_date
+                  AND sb.nama_status <> 'Dibatalkan'
+                GROUP BY b.tanggal_main
+                ORDER BY b.tanggal_main ASC";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+        ]);
+
+        return $stmt->fetchAll();
+    }
+
+    public function getRekapPerLapangan(string $startDate, string $endDate): array
+    {
+        $sql = "SELECT
+                    l.id AS id_lapangan,
+                    l.kode_lapangan,
+                    l.nama_lapangan,
+                    COUNT(b.id) AS jumlah_booking,
+                    COALESCE(SUM(CASE WHEN sp.nama_status = 'Lunas' THEN 1 ELSE 0 END), 0) AS jumlah_lunas,
+                    COALESCE(SUM(CASE WHEN sp.nama_status = 'Lunas' THEN COALESCE(p.jumlah_bayar, b.total_harga) ELSE 0 END), 0) AS pendapatan
+                FROM lapangan l
+                LEFT JOIN booking b
+                    ON b.id_lapangan = l.id
+                    AND b.tanggal_main BETWEEN :start_date AND :end_date
+                LEFT JOIN status_booking sb
+                    ON b.id_status = sb.id
+                    AND sb.nama_status <> 'Dibatalkan'
+                LEFT JOIN pembayaran p ON p.id_booking = b.id
+                LEFT JOIN status_pembayaran sp ON p.id_status_bayar = sp.id
+                GROUP BY l.id, l.kode_lapangan, l.nama_lapangan
+                ORDER BY l.kode_lapangan ASC";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+        ]);
+
+        return $stmt->fetchAll();
+    }
+
+    public function getDetailTransaksiLaporan(string $startDate, string $endDate): array
+    {
+        $sql = "SELECT
+                    b.id,
+                    b.kode_booking,
+                    b.tanggal_main,
+                    TIME_FORMAT(b.jam_mulai, '%H.%i') AS jam_mulai,
+                    TIME_FORMAT(b.jam_selesai, '%H.%i') AS jam_selesai,
+                    b.durasi,
+                    b.total_harga,
+                    pl.nama AS nama_pelanggan,
+                    l.nama_lapangan,
+                    sb.nama_status AS status_booking,
+                    COALESCE(sp.nama_status, 'Belum Bayar') AS status_pembayaran,
+                    COALESCE(p.jumlah_bayar, 0) AS jumlah_bayar
+                FROM booking b
+                JOIN pelanggan pl ON b.id_pelanggan = pl.id
+                JOIN lapangan l ON b.id_lapangan = l.id
+                JOIN status_booking sb ON b.id_status = sb.id
+                LEFT JOIN pembayaran p ON p.id_booking = b.id
+                LEFT JOIN status_pembayaran sp ON p.id_status_bayar = sp.id
+                WHERE b.tanggal_main BETWEEN :start_date AND :end_date
+                ORDER BY b.tanggal_main ASC, b.jam_mulai ASC";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+        ]);
+
+        return $stmt->fetchAll();
+    }
+}
