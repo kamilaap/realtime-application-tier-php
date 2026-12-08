@@ -1,12 +1,13 @@
 <?php
 
+require_once __DIR__ . '/app/config/Config.php';
 require_once __DIR__ . '/app/config/Database.php';
 
 header("Content-Type: application/json");
 
 try {
     $database = new \Database();
-    $db = $database->connect();
+    $db = $database->getConnection();
 
     $stmt = $db->query("SELECT DATABASE() AS database_name");
     $result = $stmt->fetch();
@@ -14,7 +15,7 @@ try {
     echo json_encode([
         "success" => true,
         "message" => "Koneksi database berhasil!",
-        "database" => $result["boogor_db"]
+        "database" => $result["database_name"]
     ], JSON_PRETTY_PRINT);
 
 } catch (Exception $e) {
