@@ -126,4 +126,16 @@ class BookingDAO
             'id' => $id
         ]);
     }
+    public function getLapanganById($id)
+    {
+        $query = "SELECT id, nama_lapangan, harga_per_jam
+              FROM lapangan
+              WHERE id = :id";
+
+        $stmt = $this->conn->prepare($query);
+        $stmt->bindParam(':id', $id);
+        $stmt->execute();
+
+        return $stmt->fetch(PDO::FETCH_ASSOC);
+    }
 }

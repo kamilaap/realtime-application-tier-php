@@ -7,9 +7,9 @@ class BookingService
     private $bookingDAO;
 
     public function __construct($db)
-{
-    $this->bookingDAO = new \BookingDAO($db);
-}
+    {
+        $this->bookingDAO = new \BookingDAO($db);
+    }
 
     // Mengambil semua booking
     public function getAllBooking()
@@ -87,16 +87,21 @@ class BookingService
             throw new Exception("Jam operasional adalah 08:00 sampai 22:00");
         }
 
-        // Menghitung harga berdasarkan harga lapangan
-        if (
-            !isset($data['harga_per_jam']) ||
-            !is_numeric($data['harga_per_jam']) ||
-            $data['harga_per_jam'] <= 0
-        ) {
+        // Mengambil harga lapangan dari database
+        $lapangan = $this->bookingDAO->getLapanganById(
+            $data['id_lapangan']
+        );
+
+        if (!$lapangan) {
+            throw new Exception("Data lapangan tidak ditemukan");
+        }
+
+        $harga = (float) $lapangan['harga_per_jam'];
+
+        if ($harga <= 0) {
             throw new Exception("Harga lapangan tidak valid");
         }
 
-        $harga = (float) $data['harga_per_jam'];
         $totalHarga = $harga * $durasi;
 
         $jamMulaiString = $jamMulai->format('H:i:s');
