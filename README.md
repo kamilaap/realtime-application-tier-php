@@ -1,5 +1,5 @@
 
-# GOORBOOK — Sports Venue Booking System
+# BOOGOR — Sports Venue Booking System
 
 **Tugas Besar Pemrograman Berorientasi Objek (PBO)**
 
@@ -21,15 +21,15 @@
 
 ## Deskripsi Proyek
 
-**GOORBOOK** merupakan aplikasi pemesanan lapangan olahraga berbasis desktop yang dikembangkan menggunakan konsep *Object-Oriented Programming* (OOP) dengan pendekatan **3-Tier Architecture Pattern**.
+**BOOGOR** merupakan aplikasi pemesanan lapangan olahraga berbasis desktop yang dikembangkan menggunakan konsep *Object-Oriented Programming* (OOP) dengan pendekatan **3-Tier Architecture Pattern**.
 
 Aplikasi ini dirancang untuk membantu proses pengelolaan data lapangan, jadwal pemesanan, dan transaksi secara terstruktur melalui pemisahan Client-Tier, Application-Tier, dan Data-Tier.
 
-GOORBOOK juga dilengkapi dengan teknologi **WebSocket** untuk mendukung komunikasi dan pembaruan informasi secara real-time. Dengan teknologi ini, perubahan data tertentu dapat langsung diterima dan ditampilkan pada aplikasi tanpa perlu melakukan refresh atau meminta data secara manual selama koneksi WebSocket aktif.
+BOOGOR juga dilengkapi dengan teknologi **WebSocket** untuk mendukung komunikasi dan pembaruan informasi secara real-time. Dengan teknologi ini, perubahan data tertentu dapat langsung diterima dan ditampilkan pada aplikasi tanpa perlu melakukan refresh atau meminta data secara manual selama koneksi WebSocket aktif.
 
 ## Arsitektur Sistem
 
-GOORBOOK menerapkan **3-Tier Architecture Pattern** yang terdiri dari tiga lapisan utama serta satu komponen pendukung komunikasi real-time.
+BOOGOR menerapkan **3-Tier Architecture Pattern** yang terdiri dari tiga lapisan utama serta satu komponen pendukung komunikasi real-time.
 
 ### 1. Client-Tier (Java Swing)
 
@@ -97,14 +97,14 @@ Berbeda dengan REST API yang menggunakan pola komunikasi *request-response*, Web
 - Realtime Notification
 - Client Communication
 
-**Penerapan WebSocket pada GOORBOOK:**
+**Penerapan WebSocket pada BOOGOR:**
 
 - **Pemesanan Baru:** Mengirimkan notifikasi ketika terdapat pemesanan lapangan baru.
 - **Pembayaran:** Memberikan pembaruan ketika status pembayaran telah diverifikasi.
 - **Maintenance:** Mengirimkan informasi ketika terjadi perubahan status maintenance lapangan.
 - **Status Pemesanan:** Memberikan pembaruan ketika status pemesanan mengalami perubahan.
 
-Dengan integrasi WebSocket, informasi pada aplikasi GOORBOOK dapat diperbarui secara real-time tanpa harus melakukan refresh atau membuka ulang aplikasi selama koneksi WebSocket aktif.
+Dengan integrasi WebSocket, informasi pada aplikasi BOOGOR dapat diperbarui secara real-time tanpa harus melakukan refresh atau membuka ulang aplikasi selama koneksi WebSocket aktif.
 
 WebSocket Server bukan merupakan tier keempat, melainkan komponen pendukung yang terintegrasi dengan Client-Tier dan Application-Tier untuk melengkapi komunikasi dalam arsitektur 3-Tier.
 
@@ -112,7 +112,7 @@ WebSocket Server bukan merupakan tier keempat, melainkan komponen pendukung yang
 
 ## Alur Komunikasi Sistem
 
-Secara umum, komunikasi antar komponen GOORBOOK berlangsung melalui dua mekanisme:
+Secara umum, komunikasi antar komponen BOOGOR berlangsung melalui dua mekanisme:
 
 **1. Komunikasi REST API**
 
