@@ -1,78 +1,37 @@
 <?php
-class Mahasiswa extends Model {
 
+class User{
     public $id;
-    public $nim;
+    public $idRole;
     public $nama;
-    public $jurusan;
+    public $email;
+    public $noHp;
+    public $password;
+    public $createdAt;
+    public $namaRole;
 
-    public function __construct($db) {
-        parent::__construct($db);
-        $this->table = "mahasiswas";
+    public function __construct($data = [])
+    {
+        $this->id = $data['id'] ?? null;
+        $this->idRole = $data['id_role'] ?? null;
+        $this->nama = $data['nama'] ?? null;
+        $this->email = $data['email'] ?? null;
+        $this->noHp = $data['no_hp'] ?? null;
+        $this->password = $data['password'] ?? null;
+        $this->createdAt = $data['created_at'] ?? null;
+        $this->namaRole = $data['nama_role'] ?? null;
     }
 
-    public function getAll() {
-        $query = "SELECT * FROM {$this->table} ORDER BY id ASC";
-        return $this->executeQuery($query);
-    }
-
-    public function getById() {
-        $query = "SELECT * FROM {$this->table} WHERE id = :id LIMIT 1";
-        $stmt = $this->executeQuery($query, [':id' => $this->id]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if ($row) {
-            $this->nim = $row['nim'];
-            $this->nama = $row['nama'];
-            $this->jurusan = $row['jurusan'];
-            return $row;
-        }
-
-        return false;
-    }
-
-    public function create() {
-        $query = "INSERT INTO {$this->table} 
-                  (nim, nama, jurusan) 
-                  VALUES (:nim, :nama, :jurusan)";
-
-        $params = [
-            ':nim' => $this->nim,
-            ':nama' => $this->nama,
-            ':jurusan' => $this->jurusan
+    public function toArray()
+    {
+        return [
+            'id' => $this->id,
+            'id_role' => $this->idRole,
+            'nama' => $this->nama,
+            'email' => $this->email,
+            'no_hp' => $this->noHp,
+            'created_at' => $this->createdAt,
+            'nama_role' => $this->namaRole
         ];
-
-        $stmt = $this->executeQuery($query, $params);
-
-        if ($stmt) {
-            $this->id = $this->conn->lastInsertId();
-            return true;
-        }
-
-        return false;
-    }
-
-    public function update() {
-        $query = "UPDATE {$this->table} 
-                  SET nim = :nim, 
-                      nama = :nama, 
-                      jurusan = :jurusan
-                  WHERE id = :id";
-
-        $params = [
-            ':id' => $this->id,
-            ':nim' => $this->nim,
-            ':nama' => $this->nama,
-            ':jurusan' => $this->jurusan
-        ];
-
-        $stmt = $this->executeQuery($query, $params);
-        return $stmt->rowCount() > 0;
-    }
-
-    public function delete() {
-        $query = "DELETE FROM {$this->table} WHERE id = :id";
-        $stmt = $this->executeQuery($query, [':id' => $this->id]);
-        return $stmt->rowCount() > 0;
     }
 }

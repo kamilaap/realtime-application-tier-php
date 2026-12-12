@@ -1,4 +1,3 @@
-
 <?php
 
 header("Content-Type: application/json; charset=UTF-8");
@@ -17,6 +16,9 @@ require_once __DIR__ . '/../app/config/Database.php';
 // Controllers
 require_once __DIR__ . '/../app/controllers/BookingController.php';
 require_once __DIR__ . '/../app/controllers/PembayaranController.php';
+require_once __DIR__ . '/../app/controllers/LapanganController.php';
+require_once __DIR__ . '/../app/controllers/MaintenanceController.php';
+require_once __DIR__ . '/../app/controllers/AuthController.php';
 
 // Koneksi database
 $database = new \Database();
@@ -25,16 +27,41 @@ $db = $database->getConnection();
 // Inisialisasi controller
 $bookingController = new \BookingController($db);
 $pembayaranController = new \PembayaranController($db);
+$lapanganController = new \LapanganController($db);
+$maintenanceController = new \MaintenanceController($db);
+$authController = new \AuthController($db);
 
 $method = $_SERVER['REQUEST_METHOD'];
 $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
 
 // ==========================================
+// ROUTING AUTH
+// ==========================================
+
+if (preg_match('#/api/login/?$#', $uri)) {
+
+    if ($method === 'POST') {
+        $authController->login();
+    } else {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'message' => 'Method tidak diizinkan']);
+    }
+
+} elseif (preg_match('#/api/logout/?$#', $uri)) {
+
+    if ($method === 'POST') {
+        $authController->logout();
+    } else {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'message' => 'Method tidak diizinkan']);
+    }
+
+// ==========================================
 // ROUTING BOOKING
 // ==========================================
 
-if (preg_match('#/api/bookings/?$#', $uri)) {
+} elseif (preg_match('#/api/bookings/?$#', $uri)) {
 
     if ($method === 'GET') {
         $bookingController->index();
@@ -74,6 +101,87 @@ if (preg_match('#/api/bookings/?$#', $uri)) {
             'success' => false,
             'message' => 'Method tidak diizinkan'
         ]);
+    }
+
+} elseif (preg_match('#/api/jenis-olahraga/?$#', $uri)) {
+
+    if ($method === 'GET') {
+        $lapanganController->jenisOlahraga();
+    } else {
+        http_response_code(405);
+        echo json_encode([
+            'success' => false, 
+            'message' => 'Method tidak diizinkan'
+        ]);
+    }
+
+} elseif (preg_match('#/api/lapangan/?$#', $uri)) {
+
+    if ($method === 'GET') {
+        $lapanganController->index();
+    } elseif ($method === 'POST') {
+        $lapanganController->store();
+    } else {
+        http_response_code(405);
+        echo json_encode([
+            'success' => false, 
+            'message' => 'Method tidak diizinkan'
+        ]);
+    }
+
+} elseif (preg_match('#/api/lapangan/([0-9]+)/?$#', $uri, $matches)) {
+
+    if ($method === 'GET') {
+        $lapanganController->show($matches[1]);
+    } elseif ($method === 'PUT') {
+        $lapanganController->update($matches[1]);
+    } elseif ($method === 'DELETE') {
+        $lapanganController->destroy($matches[1]);
+    } else {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'message' => 'Method tidak diizinkan']);
+    }
+
+} elseif (preg_match('#/api/prioritas-maintenance/?$#', $uri)) {
+
+    if ($method === 'GET') {
+        $maintenanceController->prioritas();
+    } else {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'message' => 'Method tidak diizinkan']);
+    }
+
+} elseif (preg_match('#/api/maintenance/?$#', $uri)) {
+
+    if ($method === 'GET') {
+        $maintenanceController->index();
+    } elseif ($method === 'POST') {
+        $maintenanceController->store();
+    } else {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'message' => 'Method tidak diizinkan']);
+    }
+
+} elseif (preg_match('#/api/maintenance/([0-9]+)/status/?$#', $uri, $matches)) {
+
+    if ($method === 'PUT') {
+        $maintenanceController->updateStatus($matches[1]);
+    } else {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'message' => 'Method tidak diizinkan']);
+    }
+
+} elseif (preg_match('#/api/maintenance/([0-9]+)/?$#', $uri, $matches)) {
+
+    if ($method === 'GET') {
+        $maintenanceController->show($matches[1]);
+    } elseif ($method === 'PUT') {
+        $maintenanceController->update($matches[1]);
+    } elseif ($method === 'DELETE') {
+        $maintenanceController->destroy($matches[1]);
+    } else {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'message' => 'Method tidak diizinkan']);
     }
 
 

@@ -1,73 +1,49 @@
 <?php
-class MahasiswaController extends Controller {
-    private $service;
 
-    public function __construct() {
-        $db = (new Database())->getConnection();
-        $mahasiswaModel = new Mahasiswa($db);
-        $this->service = new MahasiswaService($mahasiswaModel);
+require_once __DIR__ . '/../services/AuthService.php';
+
+class AuthController
+{
+    private $authService;
+
+    public function __construct($db)
+    {
+        $this->authService = new \AuthService($db);
     }
 
-    public function index() {
-        try {
-            $result = $this->service->getAll();
-            $this->success($result, 'Data mahasiswa berhasil diambil');
-        } catch (Exception $e) {
-            $this->error('Gagal mengambil data: ' . $e->getMessage(), 500);
-        }
+    private function response($status, $message, $data = null)
+    {
+        http_response_code($status);
+        echo json_encode([
+            'success' => $status >= 200 && $status < 300,
+            'message' => $message,
+            'data' => $data
+        ]);
     }
 
-    public function show($id) {
+    public function login()
+    {
         try {
-            $result = $this->service->getById((int)$id);
-            if ($result) {
-                $this->success($result, 'Data mahasiswa ditemukan');
-            } else {
-                $this->error('Data mahasiswa tidak ditemukan', 404);
+            $input = json_decode(file_get_contents('php://input'), true);
+
+            if (!is_array($input)) {
+                throw new Exception('Format JSON tidak valid');
             }
+
+            $user = $this->authService->login(
+                $input['email'] ?? '',
+                $input['password'] ?? ''
+            );
+
+            $this->response(200, 'Login berhasil', $user);
         } catch (Exception $e) {
-            $this->error('Gagal mengambil data: ' . $e->getMessage(), 500);
+            $status = $e->getMessage() === 'Email atau password salah' ? 401 : 400;
+            $this->response($status, $e->getMessage());
         }
     }
 
-    public function create() {
-        $input = $this->getJsonInput();
-        if (!$input) {
-            $this->error('Data JSON tidak valid', 400);
-        }
-        try {
-            $created = $this->service->create($input);
-            $this->success($created, 'Mahasiswa berhasil ditambahkan', 201);
-        } catch (Exception $e) {
-            $this->error('Error: ' . $e->getMessage(), 500);
-        }
-    }
-
-    public function update($id) {
-        if (!$id || !is_numeric($id)) {
-            $this->error('ID tidak valid', 400);
-        }
-        $input = $this->getJsonInput();
-        if (!$input) {
-            $this->error('Data JSON tidak valid', 400);
-        }
-        try {
-            $this->service->update((int)$id, $input);
-            $this->success(null, 'Data mahasiswa berhasil diperbarui');
-        } catch (Exception $e) {
-            $this->error('Error: ' . $e->getMessage(), 500);
-        }
-    }
-
-    public function delete($id) {
-        if (!$id || !is_numeric($id)) {
-            $this->error('ID tidak valid', 400);
-        }
-        try {
-            $this->service->delete((int)$id);
-            $this->success(null, 'Mahasiswa berhasil dihapus');
-        } catch (Exception $e) {
-            $this->error('Error: ' . $e->getMessage(), 500);
-        }
+    public function logout()
+    {
+        $this->response(200, 'Logout berhasil');
     }
 }
