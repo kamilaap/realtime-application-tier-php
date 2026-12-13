@@ -11,11 +11,7 @@ class Model {
         try {
             $stmt = $this->conn->prepare($query);
             
-            foreach ($params as $key => $value) {
-                $stmt->bindValue($key, $value);
-            }
-            
-            $stmt->execute();
+            $stmt->execute($params ?: null);
             return $stmt;
             
         } catch(PDOException $e) {

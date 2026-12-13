@@ -1,82 +1,87 @@
 <?php
+
 class BookingDAO
 {
-    private $conn;
+    private PDO $db;
 
-    public function __construct($db)
+    public function __construct(PDO $db)
     {
-        $this->conn = $db;
+        $this->db = $db;
     }
 
-    // Mengambil seluruh data booking
-
-    public function getAll($limit = 50, $offset = 0)
+    // Mengambil semua data booking
+    public function getAll(): array
     {
-        $sql = "SELECT
-                b.*,
-                sb.nama_status
-            FROM booking b
-            LEFT JOIN status_booking sb
-                ON b.id_status = sb.id
-            ORDER BY b.id DESC
-            LIMIT :limit OFFSET :offset";
+        $sql = "SELECT 
+                    b.*,
+                    sb.nama_status
+                FROM booking b
+                LEFT JOIN status_booking sb 
+                    ON b.id_status = sb.id
+                ORDER BY b.id DESC";
 
-        $stmt = $this->conn->prepare($sql);
-
-        $stmt->bindValue(':limit', (int) $limit, PDO::PARAM_INT);
-        $stmt->bindValue(':offset', (int) $offset, PDO::PARAM_INT);
-
-        $stmt->execute();
-
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
     }
-
 
     // Mengambil booking berdasarkan ID
-    public function getById($id)
+    public function getById(int $id): ?array
     {
-        $sql = "SELECT *
-                FROM booking
-                WHERE id = :id";
+        $sql = "SELECT 
+                    b.*,
+                    sb.nama_status
+                FROM booking b
+                LEFT JOIN status_booking sb 
+                    ON b.id_status = sb.id
+                WHERE b.id = :id";
 
-        $stmt = $this->conn->prepare($sql);
+        $stmt = $this->db->prepare($sql);
         $stmt->execute(['id' => $id]);
 
-        return $stmt->fetch(PDO::FETCH_ASSOC);
+        $result = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $result ?: null;
     }
 
-    // Memeriksa bentrok jadwal lapangan
-    public function checkAvailability(
-        $idLapangan,
-        $tanggalMain,
-        $jamMulai,
-        $jamSelesai
-    ) {
-        $sql = "SELECT COUNT(*) AS total
-                FROM booking
-                WHERE id_lapangan = :id_lapangan
-                AND tanggal_main = :tanggal_main
-                AND jam_mulai < :jam_selesai
-                AND jam_selesai > :jam_mulai
-                AND id_status NOT IN (
-                    SELECT id FROM status_booking
-                    WHERE nama_status = 'Dibatalkan'
-                )";
+    // Mengecek ketersediaan lapangan
+   
+public function checkAvailability(
+    int $idLapangan,
+    string $tanggal,
+    string $jamMulai,
+    string $jamSelesai,
+    ?int $excludeId = null
+): bool {
+    $sql = "SELECT COUNT(*)
+            FROM booking b
+            INNER JOIN status_booking sb
+                ON b.id_status = sb.id
+            WHERE b.id_lapangan = :id_lapangan
+            AND b.tanggal_main = :tanggal
+            AND sb.nama_status != 'Dibatalkan'
+            AND b.jam_mulai < :jam_selesai
+            AND b.jam_selesai > :jam_mulai";
 
-        $stmt = $this->conn->prepare($sql);
+    $params = [
+        'id_lapangan' => $idLapangan,
+        'tanggal' => $tanggal,
+        'jam_selesai' => $jamSelesai,
+        'jam_mulai' => $jamMulai
+    ];
 
-        $stmt->execute([
-            'id_lapangan' => $idLapangan,
-            'tanggal_main' => $tanggalMain,
-            'jam_mulai' => $jamMulai,
-            'jam_selesai' => $jamSelesai
-        ]);
-
-        return $stmt->fetch(PDO::FETCH_ASSOC)['total'] == 0;
+    if ($excludeId !== null) {
+        $sql .= " AND b.id != :exclude_id";
+        $params['exclude_id'] = $excludeId;
     }
+
+    $stmt = $this->db->prepare($sql);
+    $stmt->execute($params);
+
+    return (int) $stmt->fetchColumn() === 0;
+}
+
 
     // Menambahkan booking
-    public function create($data)
+    public function create(array $data): int
     {
         $sql = "INSERT INTO booking (
                     kode_booking,
@@ -106,36 +111,79 @@ class BookingDAO
                     :catatan
                 )";
 
-        $stmt = $this->conn->prepare($sql);
-        $stmt->execute($data);
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            'kode_booking' => $data['kode_booking'],
+            'id_pelanggan' => $data['id_pelanggan'],
+            'id_lapangan' => $data['id_lapangan'],
+            'id_admin' => $data['id_admin'] ?? null,
+            'id_status' => $data['id_status'] ?? 1,
+            'tanggal_main' => $data['tanggal_main'],
+            'jam_mulai' => $data['jam_mulai'],
+            'jam_selesai' => $data['jam_selesai'],
+            'durasi' => $data['durasi'],
+            'harga_per_jam' => $data['harga_per_jam'],
+            'total_harga' => $data['total_harga'],
+            'catatan' => $data['catatan'] ?? null
+        ]);
 
-        return $this->conn->lastInsertId();
+        return (int) $this->db->lastInsertId();
     }
 
-    // Mengubah status booking
-    public function updateStatus($id, $idStatus)
+    // Memperbarui data booking
+    public function update(int $id, array $data): bool
     {
-        $sql = "UPDATE booking
-                SET id_status = :id_status
+        $sql = "UPDATE booking SET
+                    id_lapangan = :id_lapangan,
+                    tanggal_main = :tanggal_main,
+                    jam_mulai = :jam_mulai,
+                    jam_selesai = :jam_selesai,
+                    durasi = :durasi,
+                    harga_per_jam = :harga_per_jam,
+                    total_harga = :total_harga,
+                    catatan = :catatan
                 WHERE id = :id";
 
-        $stmt = $this->conn->prepare($sql);
+        $stmt = $this->db->prepare($sql);
 
         return $stmt->execute([
-            'id_status' => $idStatus,
+            'id_lapangan' => $data['id_lapangan'],
+            'tanggal_main' => $data['tanggal_main'],
+            'jam_mulai' => $data['jam_mulai'],
+            'jam_selesai' => $data['jam_selesai'],
+            'durasi' => $data['durasi'],
+            'harga_per_jam' => $data['harga_per_jam'],
+            'total_harga' => $data['total_harga'],
+            'catatan' => $data['catatan'] ?? null,
             'id' => $id
         ]);
     }
-    public function getLapanganById($id)
+
+    // Mengubah status booking
+    public function updateStatus(int $id, int $status): bool
     {
-        $query = "SELECT id, nama_lapangan, harga_per_jam
-              FROM lapangan
-              WHERE id = :id";
+        $sql = "UPDATE booking
+                SET id_status = :status
+                WHERE id = :id";
 
-        $stmt = $this->conn->prepare($query);
-        $stmt->bindParam(':id', $id);
-        $stmt->execute();
+        $stmt = $this->db->prepare($sql);
 
-        return $stmt->fetch(PDO::FETCH_ASSOC);
+        return $stmt->execute([
+            'status' => $status,
+            'id' => $id
+        ]);
+    }
+
+    // Mengecek apakah booking sudah memiliki pembayaran
+    public function hasPayment(int $idBooking): bool
+    {
+        $sql = "SELECT COUNT(*)
+                FROM pembayaran
+                WHERE id_booking = :id_booking";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute(['id_booking' => $idBooking]);
+
+        return (int) $stmt->fetchColumn() > 0;
     }
 }

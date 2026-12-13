@@ -1,39 +1,14 @@
 <?php
 
-require_once __DIR__ . '/../services/PembayaranService.php';
-require_once __DIR__ . '/../services/WebSocketService.php';
 
-class PembayaranController
+class PembayaranController extends Controller
 {
     private $pembayaranService;
 
-    public function __construct($db)
+    public function __construct()
     {
-        $this->pembayaranService = new \PembayaranService($db);
-    }
-
-    // Mengirim response JSON
-    private function response($status, $message, $data = null)
-    {
-        http_response_code($status);
-
-        echo json_encode([
-            'success' => $status >= 200 && $status < 300,
-            'message' => $message,
-            'data' => $data
-        ]);
-    }
-
-    // Membaca input JSON
-    private function getInput()
-    {
-        $input = json_decode(file_get_contents('php://input'), true);
-
-        if (!is_array($input)) {
-            throw new Exception('Format JSON tidak valid');
-        }
-
-        return $input;
+        $db = (new Database())->getConnection();
+        $this->pembayaranService = new PembayaranService($db);
     }
 
     // GET: Menampilkan seluruh pembayaran
@@ -42,13 +17,9 @@ class PembayaranController
         try {
             $data = $this->pembayaranService->getAllPembayaran();
 
-            $this->response(
-                200,
-                'Data pembayaran berhasil diambil',
-                $data
-            );
+            $this->success($data, 'Data pembayaran berhasil diambil');
         } catch (Exception $e) {
-            $this->response(500, $e->getMessage());
+            $this->error($e->getMessage(), 500);
         }
     }
 
@@ -58,43 +29,27 @@ class PembayaranController
         try {
             $data = $this->pembayaranService->getPembayaranById($id);
 
-            $this->response(
-                200,
-                'Detail pembayaran berhasil diambil',
-                $data
-            );
+            $this->success($data, 'Detail pembayaran berhasil diambil');
         } catch (Exception $e) {
             $status = $e->getMessage() === 'Data pembayaran tidak ditemukan'
                 ? 404 : 400;
 
-            $this->response($status, $e->getMessage());
+            $this->error($e->getMessage(), $status);
         }
     }
 
     // POST: Membuat pembayaran
-    public function store()
+    public function create()
     {
         try {
-            $input = $this->getInput();
+            $input = $this->getJsonInput();
 
             $result = $this->pembayaranService->createPembayaran($input);
 
-            \WebSocketService::send('payment.created', [
-                'id_pembayaran' => $result['id']
-            ]);
 
-            $this->response(
-                201,
-                'Pembayaran berhasil dibuat',
-                $result
-            );
-        } catch (PDOException $e) {
-            $this->response(
-                409,
-                'Pembayaran gagal dibuat. Periksa kemungkinan data booking sudah memiliki pembayaran.'
-            );
+            $this->success($result, 'Pembayaran berhasil dibuat', 201);
         } catch (Exception $e) {
-            $this->response(400, $e->getMessage());
+            $this->error($e->getMessage(), 400);
         }
     }
 
@@ -102,20 +57,14 @@ class PembayaranController
     public function verify($id)
     {
         try {
-            $input = $this->getInput();
+            $input = $this->getJsonInput();
 
             $this->pembayaranService->verifyPembayaran($id, $input);
 
-            \WebSocketService::send('payment.verified', [
-                'id_pembayaran' => $id
-            ]);
 
-            $this->response(
-                200,
-                'Pembayaran berhasil diverifikasi dan dinyatakan Lunas'
-            );
+            $this->success(null, 'Pembayaran berhasil diverifikasi dan dinyatakan Lunas');
         } catch (Exception $e) {
-            $this->response(400, $e->getMessage());
+            $this->error($e->getMessage(), 400);
         }
     }
 
@@ -123,21 +72,25 @@ class PembayaranController
     public function reject($id)
     {
         try {
-            $input = $this->getInput();
+            $input = $this->getJsonInput();
 
             $this->pembayaranService->rejectPembayaran($id, $input);
 
-            \WebSocketService::send('payment.rejected', [
-                'id_pembayaran' => $id,
-                'catatan' => $input['catatan'] ?? null
-            ]);
 
-            $this->response(
-                200,
-                'Pembayaran berhasil ditolak'
-            );
+            $this->success(null, 'Pembayaran berhasil ditolak');
         } catch (Exception $e) {
-            $this->response(400, $e->getMessage());
+            $this->error($e->getMessage(), 400);
+        }
+    }
+
+    // PUT: Mengedit pembayaran
+    public function update($id)
+    {
+        try {
+            $this->pembayaranService->updatePembayaran($id, $this->getJsonInput());
+            $this->success(null, 'Pembayaran berhasil diperbarui');
+        } catch (Exception $e) {
+            $this->error($e->getMessage(), 400);
         }
     }
 
@@ -149,16 +102,12 @@ class PembayaranController
                 $idBooking
             );
 
-            $this->response(
-                200,
-                'Riwayat pembayaran berhasil diambil',
-                $data
-            );
+            $this->success($data, 'Riwayat pembayaran berhasil diambil');
         } catch (Exception $e) {
             $status = $e->getMessage() === 'Data booking tidak ditemukan'
                 ? 404 : 400;
 
-            $this->response($status, $e->getMessage());
+            $this->error($e->getMessage(), $status);
         }
     }
 }

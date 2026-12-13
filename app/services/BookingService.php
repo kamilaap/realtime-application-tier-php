@@ -1,14 +1,12 @@
 <?php
 
-require_once __DIR__ . '/../dao/BookingDAO.php';
-
 class BookingService
 {
     private $bookingDAO;
 
     public function __construct($db)
     {
-        $this->bookingDAO = new \BookingDAO($db);
+        $this->bookingDAO = new Booking($db);
     }
 
     // Mengambil semua booking
@@ -35,6 +33,50 @@ class BookingService
 
     // Membuat booking baru
     public function createBooking($data)
+    {
+        $booking = $this->siapkan($data);
+        $booking['kode_booking'] = 'BGR-' . date('YmdHis') . '-' . random_int(100, 999);
+        $booking['id_status'] = StatusBooking::MENUNGGU;
+
+        $id = $this->bookingDAO->create($booking);
+
+        $this->notifyRealTime('booking.created', ['id_booking' => (int) $id,
+            'kode_booking' => $booking['kode_booking']]);
+
+        return ['id' => $id, 'kode_booking' => $booking['kode_booking'],
+                'total_harga' => $booking['total_harga']];
+    }
+
+    public function updateBooking($id, $data)
+    {
+        $lama = $this->getBookingById($id);
+        if (!in_array((int) $lama['id_status'], [StatusBooking::MENUNGGU, StatusBooking::DIKONFIRMASI])) {
+            throw new Exception('Booking selesai/dibatalkan tidak bisa diedit');
+        }
+
+        $baru = $this->siapkan($data + $lama, $id);
+        if ($this->bookingDAO->adaPembayaran($id)
+            && (float) $baru['total_harga'] !== (float) $lama['total_harga']) {
+            throw new Exception('Total harga tidak boleh berubah karena sudah ada pembayaran');
+        }
+
+        $this->bookingDAO->update($id, $baru);
+        $this->notifyRealTime('booking.updated', ['id_booking' => (int) $id]);
+    }
+
+    // Booking tidak dihapus permanen agar riwayat pembayaran tetap ada
+    public function cancelBooking($id, $alasan = null)
+    {
+        $booking = $this->getBookingById($id);
+        if (!in_array((int) $booking['id_status'], [StatusBooking::MENUNGGU, StatusBooking::DIKONFIRMASI])) {
+            throw new Exception('Booking selesai/dibatalkan tidak bisa dibatalkan');
+        }
+        $this->bookingDAO->cancel($id, $alasan);
+        $this->notifyRealTime('booking.cancelled', ['id_booking' => (int) $id]);
+    }
+
+    // Validasi bersama untuk tambah dan edit
+    private function siapkan($data, $kecualiId = 0)
     {
         $required = [
             'id_pelanggan',
@@ -107,27 +149,17 @@ class BookingService
         $jamMulaiString = $jamMulai->format('H:i:s');
         $jamSelesaiString = $jamSelesai->format('H:i:s');
 
-        // Memeriksa ketersediaan jadwal
-        $tersedia = $this->bookingDAO->checkAvailability(
-            $data['id_lapangan'],
-            $data['tanggal_main'],
-            $jamMulaiString,
-            $jamSelesaiString
-        );
-
-        if (!$tersedia) {
-            throw new Exception("Jadwal lapangan sudah dipesan");
+        if (!$this->bookingDAO->checkAvailability(
+            $data['id_lapangan'], $data['tanggal_main'],
+            $jamMulaiString, $jamSelesaiString, $kecualiId
+        )) {
+            throw new Exception('Jadwal lapangan sudah dipesan');
         }
 
-        // Membuat kode booking
-        $kodeBooking = 'BGR-' . date('YmdHis') . '-' . random_int(100, 999);
-
-        $bookingData = [
-            'kode_booking' => $kodeBooking,
+        return [
             'id_pelanggan' => $data['id_pelanggan'],
             'id_lapangan' => $data['id_lapangan'],
             'id_admin' => $data['id_admin'],
-            'id_status' => $data['id_status'] ?? 1,
             'tanggal_main' => $data['tanggal_main'],
             'jam_mulai' => $jamMulaiString,
             'jam_selesai' => $jamSelesaiString,
@@ -135,14 +167,6 @@ class BookingService
             'harga_per_jam' => $harga,
             'total_harga' => $totalHarga,
             'catatan' => $data['catatan'] ?? null
-        ];
-
-        $id = $this->bookingDAO->create($bookingData);
-
-        return [
-            'id' => $id,
-            'kode_booking' => $kodeBooking,
-            'total_harga' => $totalHarga
         ];
     }
 
@@ -157,8 +181,30 @@ class BookingService
             throw new Exception("Status booking tidak valid");
         }
 
-        $this->getBookingById($id);
+        $booking = $this->getBookingById($id);
 
-        return $this->bookingDAO->updateStatus($id, $idStatus);
+        // Dikonfirmasi hanya lewat pembayaran, Dibatalkan lewat DELETE
+        if ((int) $idStatus !== StatusBooking::SELESAI
+            || (int) $booking['id_status'] !== StatusBooking::DIKONFIRMASI) {
+            throw new Exception('Hanya booking Dikonfirmasi yang bisa ditandai Selesai');
+        }
+        if ($this->bookingDAO->totalDibayar($id) < (float) $booking['total_harga']) {
+            throw new Exception('Pembayaran belum lunas');
+        }
+
+        $this->bookingDAO->updateStatus($id, StatusBooking::SELESAI);
+        $this->notifyRealTime('booking.status_updated', ['id_booking' => (int) $id]);
+    }
+
+    private function notifyRealTime(string $event, array $data): void
+    {
+        $context = stream_context_create(['http' => [
+            'method' => 'POST',
+            'header' => "Content-Type: application/json\r\n",
+            'content' => json_encode(['event' => $event, 'data' => $data]),
+            'timeout' => 3.0,
+            'ignore_errors' => true
+        ]]);
+        @file_get_contents('http://localhost:3000/notify', false, $context);
     }
 }

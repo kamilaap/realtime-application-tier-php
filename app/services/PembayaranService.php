@@ -1,14 +1,14 @@
 <?php
 
-require_once __DIR__ . '/../dao/PembayaranDAO.php';
-
 class PembayaranService
 {
     private $pembayaranDAO;
+    private $statusPembayaran;
 
     public function __construct($db)
     {
-        $this->pembayaranDAO = new \PembayaranDAO($db);
+        $this->pembayaranDAO = new Pembayaran($db);
+        $this->statusPembayaran = new StatusPembayaran($db);
     }
 
     // Mengambil semua pembayaran
@@ -70,13 +70,27 @@ class PembayaranService
             throw new Exception("Data booking tidak ditemukan");
         }
 
-        // Satu booking hanya boleh memiliki satu pembayaran
-        $existing = $this->pembayaranDAO->getByBookingId(
-            $data['id_booking']
-        );
+        if (in_array((int) $booking['id_status'], [StatusBooking::SELESAI, StatusBooking::DIBATALKAN])) {
+            throw new Exception('Booking sudah selesai/dibatalkan');
+        }
 
-        if ($existing) {
-            throw new Exception("Booking sudah memiliki data pembayaran");
+        // Jumlah dihitung server: DP 50%, lunas, atau pelunasan sisa
+        $dibayar = 0;
+        foreach ($this->pembayaranDAO->getHistoryByBooking($data['id_booking']) as $p) {
+            if ($p['nama_status'] === 'Menunggu Verifikasi') {
+                throw new Exception('Masih ada pembayaran menunggu verifikasi');
+            }
+            if ($p['nama_status'] === 'Lunas') {
+                $dibayar += (float) $p['jumlah_bayar'];
+            }
+        }
+        $total = (float) $booking['total_harga'];
+        if ($dibayar >= $total) {
+            throw new Exception('Booking sudah lunas');
+        }
+        $jumlah = $total - $dibayar;
+        if ($dibayar == 0 && ($data['jenis'] ?? 'lunas') === 'dp') {
+            $jumlah = $total / 2;
         }
 
         // Memeriksa metode pembayaran
@@ -111,7 +125,7 @@ class PembayaranService
             $tanggalVerifikasi = null;
         }
 
-        $idStatus = $this->pembayaranDAO->getStatusId(
+        $idStatus = $this->statusPembayaran->getIdByNama(
             $namaStatus
         );
 
@@ -125,7 +139,7 @@ class PembayaranService
             'id_booking' => (int) $data['id_booking'],
             'id_metode' => (int) $data['id_metode'],
             'id_status_bayar' => $idStatus,
-            'jumlah_bayar' => $booking['total_harga'],
+            'jumlah_bayar' => $jumlah,
             'tanggal_bayar' => date('Y-m-d H:i:s'),
             'bukti_pembayaran' => $data['bukti_pembayaran'] ?? null,
             'diverifikasi_oleh' => $diverifikasiOleh,
@@ -134,12 +148,20 @@ class PembayaranService
         ];
 
         $id = $this->pembayaranDAO->create($pembayaranData);
+        if ($namaStatus === 'Lunas') {
+            $this->pembayaranDAO->konfirmasiBooking($data['id_booking']);
+        }
+
+        $this->notifyRealTime('payment.created', ['id_pembayaran' => (int) $id]);
+        if ($namaStatus === 'Lunas') {
+            $this->notifyRealTime('booking.status_updated', ['id_booking' => (int) $data['id_booking']]);
+        }
 
         return [
             'id' => $id,
             'id_booking' => (int) $data['id_booking'],
             'kode_booking' => $booking['kode_booking'],
-            'jumlah_bayar' => $booking['total_harga'],
+            'jumlah_bayar' => $jumlah,
             'nama_metode' => $metode['nama_metode'],
             'nama_status' => $namaStatus
         ];
@@ -164,18 +186,35 @@ class PembayaranService
             );
         }
 
-        $idStatus = $this->pembayaranDAO->getStatusId('Lunas');
+        $idStatus = $this->statusPembayaran->getIdByNama('Lunas');
 
         if (!$idStatus) {
             throw new Exception("Status Lunas tidak ditemukan");
         }
 
-        return $this->pembayaranDAO->updateStatus(
-            $id,
-            $idStatus,
-            (int) $data['id_admin'],
-            $data['catatan'] ?? null
+        $this->pembayaranDAO->updateStatus(
+            $id, $idStatus, (int) $data['id_admin'], $data['catatan'] ?? null
         );
+        $this->pembayaranDAO->konfirmasiBooking($pembayaran['id_booking']);
+        $this->notifyRealTime('payment.verified', ['id_pembayaran' => (int) $id]);
+        $this->notifyRealTime('booking.status_updated', ['id_booking' => (int) $pembayaran['id_booking']]);
+    }
+
+    // Edit selama belum Lunas; yang Ditolak harus dibuat ulang
+    public function updatePembayaran($id, $data)
+    {
+        $p = $this->getPembayaranById($id);
+        if ($p['nama_status'] !== 'Menunggu Verifikasi') {
+            throw new Exception('Hanya pembayaran Menunggu Verifikasi yang bisa diedit');
+        }
+        $data += $p;
+        if (!$this->pembayaranDAO->getMetodeById($data['id_metode'])) {
+            throw new Exception('Metode pembayaran tidak ditemukan');
+        }
+        $this->pembayaranDAO->update(
+            $id, $data['id_metode'], $data['bukti_pembayaran'], $data['catatan']
+        );
+        $this->notifyRealTime('payment.updated', ['id_pembayaran' => (int) $id]);
     }
 
     // Menolak pembayaran
@@ -197,7 +236,7 @@ class PembayaranService
             );
         }
 
-        $idStatus = $this->pembayaranDAO->getStatusId('Ditolak');
+        $idStatus = $this->statusPembayaran->getIdByNama('Ditolak');
 
         if (!$idStatus) {
             throw new Exception("Status Ditolak tidak ditemukan");
@@ -210,12 +249,10 @@ class PembayaranService
             throw new Exception("Alasan penolakan wajib diisi");
         }
 
-        return $this->pembayaranDAO->updateStatus(
-            $id,
-            $idStatus,
-            (int) $data['id_admin'],
-            $data['catatan']
+        $this->pembayaranDAO->updateStatus(
+            $id, $idStatus, (int) $data['id_admin'], $data['catatan']
         );
+        $this->notifyRealTime('payment.rejected', ['id_pembayaran' => (int) $id, 'catatan' => $data['catatan']]);
     }
 
     // Riwayat pembayaran berdasarkan booking
@@ -230,5 +267,17 @@ class PembayaranService
         }
 
         return $this->pembayaranDAO->getHistoryByBooking($idBooking);
+    }
+
+    private function notifyRealTime(string $event, array $data): void
+    {
+        $context = stream_context_create(['http' => [
+            'method' => 'POST',
+            'header' => "Content-Type: application/json\r\n",
+            'content' => json_encode(['event' => $event, 'data' => $data]),
+            'timeout' => 3.0,
+            'ignore_errors' => true
+        ]]);
+        @file_get_contents('http://localhost:3000/notify', false, $context);
     }
 }

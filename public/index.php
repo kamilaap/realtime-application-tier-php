@@ -1,6 +1,4 @@
-
 <?php
-
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
@@ -8,161 +6,44 @@ header("Access-Control-Allow-Headers: Content-Type, Authorization");
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
-    exit;
+    exit();
 }
 
-// Database
-require_once __DIR__ . '/../app/config/Database.php';
-
-// Controllers
-require_once __DIR__ . '/../app/controllers/BookingController.php';
-require_once __DIR__ . '/../app/controllers/PembayaranController.php';
-
-// Koneksi database
-$database = new \Database();
-$db = $database->getConnection();
-
-// Inisialisasi controller
-$bookingController = new \BookingController($db);
-$pembayaranController = new \PembayaranController($db);
-
-$method = $_SERVER['REQUEST_METHOD'];
-$uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-
-
-// ==========================================
-// ROUTING BOOKING
-// ==========================================
-
-if (preg_match('#/api/bookings/?$#', $uri)) {
-
-    if ($method === 'GET') {
-        $bookingController->index();
-
-    } elseif ($method === 'POST') {
-        $bookingController->store();
-
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
-        ]);
-    }
-
-} elseif (preg_match('#/api/bookings/([0-9]+)/status/?$#', $uri, $matches)) {
-
-    if ($method === 'PUT') {
-        $bookingController->updateStatus($matches[1]);
-
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
-        ]);
-    }
-
-} elseif (preg_match('#/api/bookings/([0-9]+)/?$#', $uri, $matches)) {
-
-    if ($method === 'GET') {
-        $bookingController->show($matches[1]);
-
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
-        ]);
-    }
-
-
-// ==========================================
-// ROUTING PEMBAYARAN
-// ==========================================
-
-// Riwayat pembayaran berdasarkan booking
-} elseif (preg_match('#/api/pembayaran/booking/([0-9]+)/?$#', $uri, $matches)) {
-
-    if ($method === 'GET') {
-        $pembayaranController->history($matches[1]);
-
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
-        ]);
-    }
-
-// Verifikasi pembayaran
-} elseif (preg_match('#/api/pembayaran/([0-9]+)/verify/?$#', $uri, $matches)) {
-
-    if ($method === 'PUT') {
-        $pembayaranController->verify($matches[1]);
-
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
-        ]);
-    }
-
-// Menolak pembayaran
-} elseif (preg_match('#/api/pembayaran/([0-9]+)/reject/?$#', $uri, $matches)) {
-
-    if ($method === 'PUT') {
-        $pembayaranController->reject($matches[1]);
-
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
-        ]);
-    }
-
-// Seluruh pembayaran
-} elseif (preg_match('#/api/pembayaran/?$#', $uri)) {
-
-    if ($method === 'GET') {
-        $pembayaranController->index();
-
-    } elseif ($method === 'POST') {
-        $pembayaranController->store();
-
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
-        ]);
-    }
-
-// Detail pembayaran
-} elseif (preg_match('#/api/pembayaran/([0-9]+)/?$#', $uri, $matches)) {
-
-    if ($method === 'GET') {
-        $pembayaranController->show($matches[1]);
-
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
-        ]);
-    }
-
-
-// ==========================================
-// ENDPOINT TIDAK DITEMUKAN
-// ==========================================
-
-} else {
-    http_response_code(404);
+try {
+    require_once __DIR__ . '/../app/config/Config.php';
+    require_once __DIR__ . '/../app/config/Database.php';
+    require_once __DIR__ . '/../app/core/Model.php';
+    require_once __DIR__ . '/../app/core/Controller.php';
+    require_once __DIR__ . '/../app/models/StatusBooking.php';
+    require_once __DIR__ . '/../app/models/StatusPembayaran.php';
+    require_once __DIR__ . '/../app/models/Booking.php';
+    require_once __DIR__ . '/../app/models/Pembayaran.php';
+    require_once __DIR__ . '/../app/services/BookingService.php';
+    require_once __DIR__ . '/../app/services/PembayaranService.php';
+    require_once __DIR__ . '/../app/controllers/BookingController.php';
+    require_once __DIR__ . '/../app/controllers/PembayaranController.php';
+    require_once __DIR__ . '/../app/models/MetodePembayaran.php';
+    require_once __DIR__ . '/../app/services/MetodePembayaranService.php';
+    require_once __DIR__ . '/../app/controllers/MetodePembayaranController.php';
+    require_once __DIR__ . '/../app/core/App.php';
+    
+    // Start app
+    $app = new App();
+    
+} catch (Exception $e) {
+    http_response_code(500);
     echo json_encode([
         'success' => false,
-        'message' => 'Endpoint tidak ditemukan'
-    ]);
+        'error' => $e->getMessage(),
+        'file' => $e->getFile(),
+        'line' => $e->getLine()
+    ], JSON_PRETTY_PRINT);
+} catch (Error $e) {
+    http_response_code(500);
+    echo json_encode([
+        'success' => false,
+        'error' => $e->getMessage(),
+        'file' => $e->getFile(),
+        'line' => $e->getLine()
+    ], JSON_PRETTY_PRINT);
 }
