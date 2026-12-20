@@ -1,99 +1,156 @@
 <?php
 
-header("Content-Type: application/json; charset=UTF-8");
-header("Access-Control-Allow-Origin: *");
-header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization");
+require_once __DIR__ . '/../config/Config.php';
+require_once __DIR__ . '/../config/Database.php';
 
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit;
-}
+class LaporanDAO
+{
+    private PDO $db;
 
-require_once __DIR__ . '/../app/config/Database.php';
-require_once __DIR__ . '/../app/controllers/BookingController.php';
-require_once __DIR__ . '/../app/controllers/DashboardController.php';
-require_once __DIR__ . '/../app/controllers/LaporanController.php';
-
-$database = new \Database();
-$db = $database->getConnection();
-
-$bookingController = new \BookingController($db);
-$dashboardController = new \DashboardController();
-$laporanController = new \LaporanController();
-
-$method = $_SERVER['REQUEST_METHOD'];
-$uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-
-// Routing Dashboard
-if (preg_match('#/api/dashboard/?$#', $uri)) {
-
-    if ($method === 'GET') {
-        echo json_encode($dashboardController->index($_GET));
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
-        ]);
+    public function __construct(?PDO $db = null)
+    {
+        if ($db !== null) {
+            $this->db = $db;
+        } else {
+            $database = new Database();
+            $this->db = $database->getConnection();
+        }
     }
 
-// Routing Laporan
-} elseif (preg_match('#/api/laporan/?$#', $uri)) {
-
-    if ($method === 'GET') {
-        echo json_encode($laporanController->index($_GET));
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
-        ]);
+    private function paymentSummarySubquery(): string
+    {
+        return "(SELECT
+                    p.id_booking,
+                    COALESCE(SUM(CASE WHEN sp.nama_status = 'Lunas' THEN p.jumlah_bayar ELSE 0 END), 0) AS total_bayar_lunas,
+                    CASE
+                        WHEN MAX(CASE WHEN sp.nama_status = 'Lunas' THEN 1 ELSE 0 END) = 1 THEN 'Lunas'
+                        ELSE MAX(COALESCE(sp.nama_status, 'Belum Bayar'))
+                    END AS status_bayar
+                FROM pembayaran p
+                LEFT JOIN status_pembayaran sp ON p.id_status_bayar = sp.id
+                GROUP BY p.id_booking)";
     }
 
-// Routing Booking
-} elseif (preg_match('#/api/bookings/?$#', $uri)) {
+    public function getRingkasanLaporan(string $startDate, string $endDate): array
+    {
+        $paySub = $this->paymentSummarySubquery();
 
-    if ($method === 'GET') {
-        $bookingController->index();
-    } elseif ($method === 'POST') {
-        $bookingController->store();
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
+        $sql = "SELECT
+                    COUNT(b.id) AS total_booking,
+                    COALESCE(SUM(CASE WHEN pay.status_bayar = 'Lunas' THEN 1 ELSE 0 END), 0) AS booking_lunas,
+                    COALESCE(SUM(CASE WHEN pay.status_bayar = 'Lunas' THEN COALESCE(NULLIF(pay.total_bayar_lunas, 0), b.total_harga) ELSE 0 END), 0) AS pendapatan_diterima,
+                    COALESCE(SUM(CASE WHEN pay.status_bayar <> 'Lunas' OR pay.status_bayar IS NULL THEN 1 ELSE 0 END), 0) AS booking_belum_dibayar,
+                    COALESCE(SUM(CASE WHEN pay.status_bayar <> 'Lunas' OR pay.status_bayar IS NULL THEN b.total_harga ELSE 0 END), 0) AS total_tagihan_belum_dibayar
+                FROM booking b
+                JOIN status_booking sb ON b.id_status = sb.id
+                LEFT JOIN {$paySub} pay ON pay.id_booking = b.id
+                WHERE b.tanggal_main BETWEEN :start_date AND :end_date
+                  AND sb.nama_status <> 'Dibatalkan'";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            'start_date' => $startDate,
+            'end_date' => $endDate,
         ]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        return [
+            'total_booking' => (int) ($row['total_booking'] ?? 0),
+            'booking_lunas' => (int) ($row['booking_lunas'] ?? 0),
+            'pendapatan_diterima' => (float) ($row['pendapatan_diterima'] ?? 0.0),
+            'booking_belum_dibayar' => (int) ($row['booking_belum_dibayar'] ?? 0),
+            'total_tagihan_belum_dibayar' => (float) ($row['total_tagihan_belum_dibayar'] ?? 0.0),
+        ];
     }
 
-} elseif (preg_match('#/api/bookings/([0-9]+)/status/?$#', $uri, $matches)) {
+    public function getPendapatanHarian(string $startDate, string $endDate): array
+    {
+        $paySub = $this->paymentSummarySubquery();
 
-    if ($method === 'PUT') {
-        $bookingController->updateStatus($matches[1]);
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
+        $sql = "SELECT
+                    b.tanggal_main AS tanggal,
+                    COALESCE(SUM(CASE WHEN pay.status_bayar = 'Lunas' THEN COALESCE(NULLIF(pay.total_bayar_lunas, 0), b.total_harga) ELSE 0 END), 0) AS pendapatan,
+                    COUNT(b.id) AS total_booking
+                FROM booking b
+                JOIN status_booking sb ON b.id_status = sb.id
+                LEFT JOIN {$paySub} pay ON pay.id_booking = b.id
+                WHERE b.tanggal_main BETWEEN :start_date AND :end_date
+                  AND sb.nama_status <> 'Dibatalkan'
+                GROUP BY b.tanggal_main
+                ORDER BY b.tanggal_main ASC";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            'start_date' => $startDate,
+            'end_date' => $endDate,
         ]);
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 
-} elseif (preg_match('#/api/bookings/([0-9]+)/?$#', $uri, $matches)) {
+    public function getRekapPerLapangan(string $startDate, string $endDate): array
+    {
+        $paySub = $this->paymentSummarySubquery();
 
-    if ($method === 'GET') {
-        $bookingController->show($matches[1]);
-    } else {
-        http_response_code(405);
-        echo json_encode([
-            'success' => false,
-            'message' => 'Method tidak diizinkan'
+        $sql = "SELECT
+                    l.id AS id_lapangan,
+                    l.kode_lapangan,
+                    l.nama_lapangan,
+                    COUNT(b.id) AS jumlah_booking,
+                    COALESCE(SUM(CASE WHEN pay.status_bayar = 'Lunas' THEN 1 ELSE 0 END), 0) AS jumlah_lunas,
+                    COALESCE(SUM(CASE WHEN pay.status_bayar = 'Lunas' THEN COALESCE(NULLIF(pay.total_bayar_lunas, 0), b.total_harga) ELSE 0 END), 0) AS pendapatan
+                FROM lapangan l
+                LEFT JOIN booking b
+                    ON b.id_lapangan = l.id
+                    AND b.tanggal_main BETWEEN :start_date AND :end_date
+                LEFT JOIN status_booking sb
+                    ON b.id_status = sb.id
+                LEFT JOIN {$paySub} pay
+                    ON pay.id_booking = b.id
+                WHERE (b.id IS NULL OR sb.nama_status <> 'Dibatalkan')
+                GROUP BY l.id, l.kode_lapangan, l.nama_lapangan
+                ORDER BY l.kode_lapangan ASC";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            'start_date' => $startDate,
+            'end_date' => $endDate,
         ]);
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 
-} else {
-    http_response_code(404);
-    echo json_encode([
-        'success' => false,
-        'message' => 'Endpoint tidak ditemukan'
-    ]);
+    public function getDetailTransaksiLaporan(string $startDate, string $endDate): array
+    {
+        $paySub = $this->paymentSummarySubquery();
+
+        $sql = "SELECT
+                    b.id,
+                    b.kode_booking,
+                    b.tanggal_main,
+                    TIME_FORMAT(b.jam_mulai, '%H.%i') AS jam_mulai,
+                    TIME_FORMAT(b.jam_selesai, '%H.%i') AS jam_selesai,
+                    b.durasi,
+                    b.total_harga,
+                    pl.nama AS nama_pelanggan,
+                    l.nama_lapangan,
+                    sb.nama_status AS status_booking,
+                    COALESCE(pay.status_bayar, 'Belum Bayar') AS status_pembayaran,
+                    COALESCE(pay.total_bayar_lunas, 0) AS jumlah_bayar
+                FROM booking b
+                JOIN pelanggan pl ON b.id_pelanggan = pl.id
+                JOIN lapangan l ON b.id_lapangan = l.id
+                JOIN status_booking sb ON b.id_status = sb.id
+                LEFT JOIN {$paySub} pay ON pay.id_booking = b.id
+                WHERE b.tanggal_main BETWEEN :start_date AND :end_date
+                ORDER BY b.tanggal_main ASC, b.jam_mulai ASC";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+        ]);
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
 }
