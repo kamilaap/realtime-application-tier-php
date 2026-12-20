@@ -21,18 +21,27 @@ class DashboardDAO
     {
         $sql = "SELECT
                     COUNT(b.id) AS total_booking,
-                    COALESCE(SUM(CASE WHEN sp.nama_status = 'Lunas' THEN 1 ELSE 0 END), 0) AS booking_lunas,
-                    COALESCE(SUM(CASE WHEN sp.nama_status IN ('Belum Bayar', 'Menunggu Verifikasi') OR sp.nama_status IS NULL THEN 1 ELSE 0 END), 0) AS booking_menunggu
+                    COALESCE(SUM(CASE WHEN pay.status_bayar = 'Lunas' THEN 1 ELSE 0 END), 0) AS booking_lunas,
+                    COALESCE(SUM(CASE WHEN pay.status_bayar IN ('Belum Bayar', 'Menunggu Verifikasi') OR pay.status_bayar IS NULL THEN 1 ELSE 0 END), 0) AS booking_menunggu
                 FROM booking b
                 JOIN status_booking sb ON b.id_status = sb.id
-                LEFT JOIN pembayaran p ON p.id_booking = b.id
-                LEFT JOIN status_pembayaran sp ON p.id_status_bayar = sp.id
+                LEFT JOIN (
+                    SELECT
+                        p.id_booking,
+                        CASE
+                            WHEN MAX(CASE WHEN sp.nama_status = 'Lunas' THEN 1 ELSE 0 END) = 1 THEN 'Lunas'
+                            ELSE MAX(COALESCE(sp.nama_status, 'Belum Bayar'))
+                        END AS status_bayar
+                    FROM pembayaran p
+                    LEFT JOIN status_pembayaran sp ON p.id_status_bayar = sp.id
+                    GROUP BY p.id_booking
+                ) pay ON pay.id_booking = b.id
                 WHERE b.tanggal_main = :tanggal
                   AND sb.nama_status <> 'Dibatalkan'";
 
         $stmt = $this->db->prepare($sql);
         $stmt->execute(['tanggal' => $tanggal]);
-        $row = $stmt->fetch() ?: [];
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
         return [
             'total_booking' => (int) ($row['total_booking'] ?? 0),
@@ -53,7 +62,7 @@ class DashboardDAO
 
         $stmt = $this->db->prepare($sql);
         $stmt->execute(['tanggal' => $tanggal]);
-        $row = $stmt->fetch() ?: [];
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
         return [
             'total_pendapatan' => (float) ($row['total_pendapatan'] ?? 0.0),
@@ -67,12 +76,14 @@ class DashboardDAO
                         COUNT(*) AS total_lapangan,
                         COALESCE(SUM(CASE WHEN status = 'Aktif' THEN 1 ELSE 0 END), 0) AS lapangan_aktif
                      FROM lapangan";
-        $rowLapangan = $this->db->query($sqlTotal)->fetch() ?: [];
+        $stmtTotal = $this->db->query($sqlTotal);
+        $rowLapangan = $stmtTotal ? ($stmtTotal->fetch(PDO::FETCH_ASSOC) ?: []) : [];
 
         $sqlMaint = "SELECT COUNT(DISTINCT id_lapangan) AS lapangan_maintenance
                      FROM maintenance
                      WHERE status IN ('Dijadwalkan', 'Proses')";
-        $rowMaint = $this->db->query($sqlMaint)->fetch() ?: [];
+        $stmtMaint = $this->db->query($sqlMaint);
+        $rowMaint = $stmtMaint ? ($stmtMaint->fetch(PDO::FETCH_ASSOC) ?: []) : [];
 
         $total = (int) ($rowLapangan['total_lapangan'] ?? 0);
         $aktif = (int) ($rowLapangan['lapangan_aktif'] ?? 0);
@@ -97,7 +108,7 @@ class DashboardDAO
 
         $stmt = $this->db->prepare($sql);
         $stmt->execute(['tanggal' => $tanggal]);
-        $row = $stmt->fetch() ?: [];
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
         return (int) ($row['total_jam'] ?? 0);
     }
@@ -112,13 +123,22 @@ class DashboardDAO
                     TIME_FORMAT(b.jam_mulai, '%H.%i') AS jam_mulai,
                     TIME_FORMAT(b.jam_selesai, '%H.%i') AS jam_selesai,
                     sb.nama_status AS status_booking,
-                    COALESCE(sp.nama_status, 'Belum Bayar') AS status_pembayaran
+                    COALESCE(pay.status_bayar, 'Belum Bayar') AS status_pembayaran
                 FROM booking b
                 JOIN pelanggan pl ON b.id_pelanggan = pl.id
                 JOIN lapangan l ON b.id_lapangan = l.id
                 JOIN status_booking sb ON b.id_status = sb.id
-                LEFT JOIN pembayaran p ON p.id_booking = b.id
-                LEFT JOIN status_pembayaran sp ON p.id_status_bayar = sp.id
+                LEFT JOIN (
+                    SELECT
+                        p.id_booking,
+                        CASE
+                            WHEN MAX(CASE WHEN sp.nama_status = 'Lunas' THEN 1 ELSE 0 END) = 1 THEN 'Lunas'
+                            ELSE MAX(COALESCE(sp.nama_status, 'Belum Bayar'))
+                        END AS status_bayar
+                    FROM pembayaran p
+                    LEFT JOIN status_pembayaran sp ON p.id_status_bayar = sp.id
+                    GROUP BY p.id_booking
+                ) pay ON pay.id_booking = b.id
                 WHERE b.tanggal_main = :tanggal
                 ORDER BY b.jam_mulai ASC
                 LIMIT :limit";
@@ -128,7 +148,7 @@ class DashboardDAO
         $stmt->bindValue(':limit', max(1, $limit), PDO::PARAM_INT);
         $stmt->execute();
 
-        return $stmt->fetchAll();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 
     public function getInfoPerhatian(): array
@@ -145,6 +165,7 @@ class DashboardDAO
                 WHERE m.status IN ('Dijadwalkan', 'Proses')
                 ORDER BY m.id DESC";
 
-        return $this->db->query($sql)->fetchAll();
+        $stmt = $this->db->query($sql);
+        return $stmt ? ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: []) : [];
     }
 }

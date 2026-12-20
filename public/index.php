@@ -12,6 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 // Database
 require_once __DIR__ . '/../app/config/Database.php';
+<<<<<<< HEAD
 
 // Controllers
 require_once __DIR__ . '/../app/controllers/BookingController.php';
@@ -19,6 +20,11 @@ require_once __DIR__ . '/../app/controllers/PembayaranController.php';
 require_once __DIR__ . '/../app/controllers/LapanganController.php';
 require_once __DIR__ . '/../app/controllers/MaintenanceController.php';
 require_once __DIR__ . '/../app/controllers/AuthController.php';
+=======
+require_once __DIR__ . '/../app/controllers/BookingController.php';
+require_once __DIR__ . '/../app/controllers/DashboardController.php';
+require_once __DIR__ . '/../app/controllers/LaporanController.php';
+>>>>>>> 5386bc4 (Perapihan Back-End)
 
 // Koneksi database
 $database = new \Database();
@@ -26,14 +32,20 @@ $db = $database->getConnection();
 
 // Inisialisasi controller
 $bookingController = new \BookingController($db);
+<<<<<<< HEAD
 $pembayaranController = new \PembayaranController($db);
 $lapanganController = new \LapanganController($db);
 $maintenanceController = new \MaintenanceController($db);
 $authController = new \AuthController($db);
+=======
+$dashboardController = new \DashboardController();
+$laporanController = new \LaporanController();
+>>>>>>> 5386bc4 (Perapihan Back-End)
 
 $method = $_SERVER['REQUEST_METHOD'];
 $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
+<<<<<<< HEAD
 
 // ==========================================
 // ROUTING AUTH
@@ -61,6 +73,35 @@ if (preg_match('#/api/login/?$#', $uri)) {
 // ROUTING BOOKING
 // ==========================================
 
+=======
+// Routing Dashboard
+if (preg_match('#/api/dashboard/?$#', $uri)) {
+
+    if ($method === 'GET') {
+        echo json_encode($dashboardController->index($_GET));
+    } else {
+        http_response_code(405);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Method tidak diizinkan'
+        ]);
+    }
+
+// Routing Laporan
+} elseif (preg_match('#/api/laporan/?$#', $uri)) {
+
+    if ($method === 'GET') {
+        echo json_encode($laporanController->index($_GET));
+    } else {
+        http_response_code(405);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Method tidak diizinkan'
+        ]);
+    }
+
+// Routing Booking
+>>>>>>> 5386bc4 (Perapihan Back-End)
 } elseif (preg_match('#/api/bookings/?$#', $uri)) {
 
     if ($method === 'GET') {
