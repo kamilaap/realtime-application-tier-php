@@ -1,52 +1,74 @@
 <?php
-class App {
-    private $controllers = [
-        'bookings' => 'BookingController',
+date_default_timezone_set('Asia/Jakarta');
+
+require_once __DIR__ . '/../controllers/BookingController.php';
+require_once __DIR__ . '/../controllers/PembayaranController.php';
+require_once __DIR__ . '/../controllers/PelangganController.php';
+
+/** Router: mencocokkan method + URI ke controller. Mengembalikan true jika URI ditangani. */
+class App
+{
+    private const CONTROLLERS = [
+        'booking' => 'BookingController',
         'pembayaran' => 'PembayaranController',
-        'metode-pembayaran' => 'MetodePembayaranController'
+        'pelanggan' => 'PelangganController',
     ];
 
-    public function __construct() {
-        $url = $this->parseUrl();
-        $name = $this->controllers[$url[0] ?? ''] ?? null;
-        if (!$name) {
-            $this->fail('Endpoint tidak ditemukan', 404);
-        }
+    private const ROUTES = [
+        ['GET',    '#/api/bookings/?$#',                    'booking',    'index'],
+        ['POST',   '#/api/bookings/?$#',                    'booking',    'store'],
+        ['GET',    '#/api/bookings/availability/?$#',       'booking',    'availability'],
+        ['GET',    '#/api/bookings/(\d+)/?$#',              'booking',    'show'],
+        ['PUT',    '#/api/bookings/(\d+)/?$#',              'booking',    'update'],
+        ['DELETE', '#/api/bookings/(\d+)/?$#',              'booking',    'destroy'],
+        ['PUT',    '#/api/bookings/(\d+)/status/?$#',       'booking',    'updateStatus'],
+        ['PUT',    '#/api/bookings/(\d+)/cancel/?$#',       'booking',    'cancel'],
+        ['GET',    '#/api/bookings/(\d+)/pembayaran/?$#',   'pembayaran', 'ringkasan'],
 
-        $http = $_SERVER['REQUEST_METHOD'];
-        $id = isset($url[1]) && ctype_digit($url[1]) ? $url[1] : null;
-        $action = $url[2] ?? null;
-        $method = null;
+        ['GET',    '#/api/pembayaran/?$#',                  'pembayaran', 'index'],
+        ['POST',   '#/api/pembayaran/?$#',                  'pembayaran', 'store'],
+        ['GET',    '#/api/pembayaran/(\d+)/?$#',            'pembayaran', 'show'],
+        ['PUT',    '#/api/pembayaran/(\d+)/?$#',            'pembayaran', 'update'],
+        ['DELETE', '#/api/pembayaran/(\d+)/?$#',            'pembayaran', 'destroy'],
+        ['PUT',    '#/api/pembayaran/(\d+)/verifikasi/?$#', 'pembayaran', 'verifikasi'],
+        ['PUT',    '#/api/pembayaran/(\d+)/tolak/?$#',      'pembayaran', 'tolak'],
 
-        if (count($url) === 1) {
-            $method = ['GET' => 'index', 'POST' => 'create'][$http] ?? null;
-        } elseif ($name === 'PembayaranController' && $url[1] === 'booking'
-                  && ctype_digit($action ?? '')) {
-            $method = $http === 'GET' ? 'history' : null;
-            $id = $action;
-        } elseif ($id !== null && $action === null) {
-            $method = ['GET' => 'show', 'PUT' => 'update', 'DELETE' => 'delete'][$http] ?? null;
-        } elseif ($id !== null && $http === 'PUT') {
-            $method = ['status' => 'updateStatus', 'verify' => 'verify', 'reject' => 'reject'][$action] ?? null;
-        }
+        ['GET',    '#/api/pelanggan/?$#',                   'pelanggan',  'index'],
+        ['POST',   '#/api/pelanggan/?$#',                   'pelanggan',  'store'],
+        ['GET',    '#/api/pelanggan/(\d+)/?$#',             'pelanggan',  'show'],
+        ['PUT',    '#/api/pelanggan/(\d+)/?$#',             'pelanggan',  'update'],
+        ['DELETE', '#/api/pelanggan/(\d+)/?$#',             'pelanggan',  'destroy'],
+    ];
 
-        if (!$method || !method_exists($name, $method)) {
-            $this->fail('Method tidak diizinkan', 405);
-        }
+    private PDO $db;
 
-        call_user_func_array([new $name(), $method], $id === null ? [] : [$id]);
+    public function __construct(PDO $db)
+    {
+        $this->db = $db;
     }
 
-    // Mendukung Apache (.htaccess) maupun php -S
-    private function parseUrl() {
-        $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-        $route = preg_match('#/api/(.*)$#', $path, $m) ? $m[1] : ($_GET['url'] ?? '');
-        return explode('/', trim($route, '/'));
-    }
+    public function dispatch(string $method, string $uri): bool
+    {
+        $pathMatched = false;
+        foreach (self::ROUTES as [$m, $pattern, $ctrl, $action]) {
+            if (!preg_match($pattern, $uri, $matches)) {
+                continue;
+            }
+            $pathMatched = true;
+            if ($m !== $method) {
+                continue;
+            }
+            array_shift($matches);
+            $class = self::CONTROLLERS[$ctrl];
+            (new $class($this->db))->$action(...$matches);
+            return true;
+        }
 
-    private function fail($message, $code) {
-        http_response_code($code);
-        echo json_encode(['success' => false, 'message' => $message]);
-        exit();
+        if ($pathMatched) {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'message' => 'Method tidak diizinkan']);
+            return true;
+        }
+        return false;
     }
 }

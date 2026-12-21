@@ -1,283 +1,281 @@
 <?php
+require_once __DIR__ . '/../config/Constants.php';
+require_once __DIR__ . '/../exceptions/AppException.php';
+require_once __DIR__ . '/../dao/\PembayaranDAO.php';
+require_once __DIR__ . '/../dao/BookingDAO.php';
+require_once __DIR__ . '/../models/Pembayaran.php';
+require_once __DIR__ . '/../models/MetodePembayaran.php';
+require_once __DIR__ . '/../models/StatusPembayaran.php';
+require_once __DIR__ . '/WebSocketService.php';
+require_once __DIR__ . '/PaymentType.php';
 
 class PembayaranService
 {
-    private $pembayaranDAO;
-    private $statusPembayaran;
+    private PembayaranDAO $dao;
+    private BookingDAO $bookingDAO;
+    private WebSocketService $ws;
 
-    public function __construct($db)
+    public function __construct(PDO $db)
     {
-        $this->pembayaranDAO = new Pembayaran($db);
-        $this->statusPembayaran = new StatusPembayaran($db);
+        $this->dao = new PembayaranDAO($db);
+        $this->bookingDAO = new BookingDAO($db);
+        $this->ws = new WebSocketService();
     }
 
-    // Mengambil semua pembayaran
-    public function getAllPembayaran()
+    public function list(array $filters, int $limit, int $offset): array
     {
-        return $this->pembayaranDAO->getAll();
+        return $this->dao->search($filters, $limit, $offset);
     }
 
-    // Mengambil pembayaran berdasarkan ID
-    public function getPembayaranById($id)
+    public function get(int $id): array
     {
-        if (!is_numeric($id) || $id <= 0) {
-            throw new Exception("ID pembayaran tidak valid");
-        }
-
-        $pembayaran = $this->pembayaranDAO->getById($id);
-
-        if (!$pembayaran) {
-            throw new Exception("Data pembayaran tidak ditemukan");
-        }
-
-        return $pembayaran;
+        return $this->mustFind($id);
     }
 
-    // Membuat pembayaran
-    public function createPembayaran($data)
+    public function ringkasan(int $idBooking): array
     {
-        $required = [
-            'id_booking',
-            'id_metode'
-        ];
-
-        foreach ($required as $field) {
-            if (!isset($data[$field]) || $data[$field] === '') {
-                throw new Exception("Field $field wajib diisi");
-            }
+        $r = $this->dao->ringkasan($idBooking);
+        if (!$r) {
+            throw new NotFoundException('Booking tidak ditemukan');
         }
-
-        if (
-            !is_numeric($data['id_booking']) ||
-            $data['id_booking'] <= 0
-        ) {
-            throw new Exception("ID booking tidak valid");
-        }
-
-        if (
-            !is_numeric($data['id_metode']) ||
-            $data['id_metode'] <= 0
-        ) {
-            throw new Exception("Metode pembayaran tidak valid");
-        }
-
-        // Memeriksa booking
-        $booking = $this->pembayaranDAO->getBooking(
-            $data['id_booking']
-        );
-
-        if (!$booking) {
-            throw new Exception("Data booking tidak ditemukan");
-        }
-
-        if (in_array((int) $booking['id_status'], [StatusBooking::SELESAI, StatusBooking::DIBATALKAN])) {
-            throw new Exception('Booking sudah selesai/dibatalkan');
-        }
-
-        // Jumlah dihitung server: DP 50%, lunas, atau pelunasan sisa
-        $dibayar = 0;
-        foreach ($this->pembayaranDAO->getHistoryByBooking($data['id_booking']) as $p) {
-            if ($p['nama_status'] === 'Menunggu Verifikasi') {
-                throw new Exception('Masih ada pembayaran menunggu verifikasi');
-            }
-            if ($p['nama_status'] === 'Lunas') {
-                $dibayar += (float) $p['jumlah_bayar'];
-            }
-        }
-        $total = (float) $booking['total_harga'];
-        if ($dibayar >= $total) {
-            throw new Exception('Booking sudah lunas');
-        }
-        $jumlah = $total - $dibayar;
-        if ($dibayar == 0 && ($data['jenis'] ?? 'lunas') === 'dp') {
-            $jumlah = $total / 2;
-        }
-
-        // Memeriksa metode pembayaran
-        $metode = $this->pembayaranDAO->getMetodeById(
-            $data['id_metode']
-        );
-
-        if (!$metode) {
-            throw new Exception("Metode pembayaran tidak ditemukan");
-        }
-
-        // Mengambil status berdasarkan metode
-        if ($metode['nama_metode'] === 'Tunai') {
-            $namaStatus = 'Lunas';
-
-            if (
-                !isset($data['id_admin']) ||
-                !is_numeric($data['id_admin']) ||
-                $data['id_admin'] <= 0
-            ) {
-                throw new Exception(
-                    "ID admin wajib diisi untuk pembayaran tunai"
-                );
-            }
-
-            $diverifikasiOleh = (int) $data['id_admin'];
-            $tanggalVerifikasi = date('Y-m-d H:i:s');
-
-        } else {
-            $namaStatus = 'Menunggu Verifikasi';
-            $diverifikasiOleh = null;
-            $tanggalVerifikasi = null;
-        }
-
-        $idStatus = $this->statusPembayaran->getIdByNama(
-            $namaStatus
-        );
-
-        if (!$idStatus) {
-            throw new Exception(
-                "Status pembayaran $namaStatus tidak ditemukan"
-            );
-        }
-
-        $pembayaranData = [
-            'id_booking' => (int) $data['id_booking'],
-            'id_metode' => (int) $data['id_metode'],
-            'id_status_bayar' => $idStatus,
-            'jumlah_bayar' => $jumlah,
-            'tanggal_bayar' => date('Y-m-d H:i:s'),
-            'bukti_pembayaran' => $data['bukti_pembayaran'] ?? null,
-            'diverifikasi_oleh' => $diverifikasiOleh,
-            'tanggal_verifikasi' => $tanggalVerifikasi,
-            'catatan' => $data['catatan'] ?? null
-        ];
-
-        $id = $this->pembayaranDAO->create($pembayaranData);
-        if ($namaStatus === 'Lunas') {
-            $this->pembayaranDAO->konfirmasiBooking($data['id_booking']);
-        }
-
-        $this->notifyRealTime('payment.created', ['id_pembayaran' => (int) $id]);
-        if ($namaStatus === 'Lunas') {
-            $this->notifyRealTime('booking.status_updated', ['id_booking' => (int) $data['id_booking']]);
-        }
-
+        $total = (float) $r['total_harga'];
+        $ver = (float) $r['terverifikasi'];
         return [
-            'id' => $id,
-            'id_booking' => (int) $data['id_booking'],
-            'kode_booking' => $booking['kode_booking'],
-            'jumlah_bayar' => $jumlah,
-            'nama_metode' => $metode['nama_metode'],
-            'nama_status' => $namaStatus
+            'id_booking' => $idBooking,
+            'total_harga' => $total,
+            'terverifikasi' => $ver,
+            'sisa' => max(0, $total - $ver),
+            'minimal_dp' => PaymentType::minDp($total),
+            'menunggu_verifikasi' => (int) $r['jml_menunggu'],
+            'lunas' => $ver + 0.009 >= $total,
+            'pembayaran' => $this->dao->listByBooking($idBooking),
         ];
     }
 
-    // Memverifikasi pembayaran
-    public function verifyPembayaran($id, $data)
+    public function create(array $in): array
     {
-        if (
-            !isset($data['id_admin']) ||
-            !is_numeric($data['id_admin']) ||
-            $data['id_admin'] <= 0
-        ) {
-            throw new Exception("ID admin wajib diisi");
+        foreach (['id_booking', 'jenis_pembayaran', 'id_metode'] as $f) {
+            if (!isset($in[$f]) || $in[$f] === '') {
+                throw new ValidationException("Field $f wajib diisi");
+            }
+        }
+        $idBooking = (int) $in['id_booking'];
+        $type = PaymentType::create((string) $in['jenis_pembayaran']);
+
+        $id = $this->dao->transaction(function () use ($in, $idBooking, $type) {
+            if (!$this->dao->lockBooking($idBooking)) {
+                throw new NotFoundException('Booking tidak ditemukan');
+            }
+            return $this->dao->insert($this->prepare($idBooking, $type, $in));
+        });
+
+        $detail = $this->dao->findDetail($id);
+        $this->ws->emit('payment.created', $this->ringkas($detail));
+        return $detail;
+    }
+
+    public function update(int $id, array $in): array
+    {
+        $cur = $this->mustFind($id);
+
+        $status = StatusPembayaran::fromArray([
+            'id' => $cur['id_status_bayar'],
+            'nama_status' => $cur['nama_status_bayar'],
+        ]);
+        if (!$status->bisaDiedit()) {
+            throw new ConflictException('Pembayaran dengan status ' . $status->getNamaStatus() . ' tidak dapat diubah');
         }
 
-        $pembayaran = $this->getPembayaranById($id);
+        $idBooking = (int) $cur['id_booking'];
+        $merged = [
+            'jenis_pembayaran' => $in['jenis_pembayaran'] ?? $cur['jenis_pembayaran'] ?? 'Pelunasan',
+            'id_metode' => $in['id_metode'] ?? $cur['id_metode'],
+            'jumlah_bayar' => array_key_exists('jumlah_bayar', $in) ? $in['jumlah_bayar'] : $cur['jumlah_bayar'],
+            'bukti_pembayaran' => array_key_exists('bukti_pembayaran', $in) ? $in['bukti_pembayaran'] : $cur['bukti_pembayaran'],
+            'catatan' => array_key_exists('catatan', $in) ? $in['catatan'] : $cur['catatan'],
+        ];
+        $type = PaymentType::create((string) $merged['jenis_pembayaran']);
 
-        if ($pembayaran['nama_status'] !== 'Menunggu Verifikasi') {
-            throw new Exception(
-                "Pembayaran tidak dalam status Menunggu Verifikasi"
-            );
+        $this->dao->transaction(function () use ($id, $idBooking, $type, $merged) {
+            $this->dao->lockBooking($idBooking);
+            $this->dao->update($id, $this->prepare($idBooking, $type, $merged, $id));
+        });
+
+        $detail = $this->dao->findDetail($id);
+        $this->ws->emit('payment.updated', $this->ringkas($detail));
+        return $detail;
+    }
+
+    public function verifikasi(int $id, array $in): array
+    {
+        $idAdmin = $this->requireAdmin($in);
+        $catatan = $this->nullIfEmpty($in['catatan'] ?? null);
+
+        [$dikonfirmasi, $idBooking] = $this->dao->transaction(function () use ($id, $idAdmin, $catatan) {
+            $p = $this->mustFind($id);
+            $this->dao->lockBooking((int) $p['id_booking']);
+            $p = $this->mustFind($id);                       // baca ulang setelah lock
+
+            $status = StatusPembayaran::fromArray([
+                'id' => $p['id_status_bayar'],
+                'nama_status' => $p['nama_status_bayar'],
+            ]);
+            if (!$status->isMenungguVerifikasi()) {
+                throw new ConflictException('Hanya pembayaran berstatus Menunggu Verifikasi yang dapat diverifikasi');
+            }
+
+            $r = $this->dao->ringkasan((int) $p['id_booking']);
+            if ((int) $r['id_status'] === BookingStatus::DIBATALKAN) {
+                throw new ConflictException('Booking sudah dibatalkan');
+            }
+            $total = (float) $r['total_harga'];
+            $bayar = (float) $r['terverifikasi'] + (float) $p['jumlah_bayar'];
+            if ($bayar > $total + 0.009) {
+                throw new ConflictException('Total pembayaran melebihi tagihan booking');
+            }
+
+            $this->dao->markVerified($id, $idAdmin, $catatan);
+
+            $konfirmasi = false;
+            if ((int) $r['id_status'] === BookingStatus::MENUNGGU && $bayar + 0.009 >= PaymentType::minDp($total)) {
+                $this->bookingDAO->updateStatus((int) $p['id_booking'], BookingStatus::DIKONFIRMASI);
+                $konfirmasi = true;
+            }
+            return [$konfirmasi, (int) $p['id_booking']];
+        });
+
+        $detail = $this->mustFind($id);
+        $this->ws->emit('payment.verified', $this->ringkas($detail));
+        if ($dikonfirmasi) {
+            $this->ws->emit('booking.updated', [
+                'id' => $idBooking,
+                'kode_booking' => $detail['kode_booking'],
+                'id_status' => BookingStatus::DIKONFIRMASI,
+                'nama_status' => 'Dikonfirmasi',
+            ]);
+        }
+        $detail['booking_dikonfirmasi'] = $dikonfirmasi;
+        return $detail;
+    }
+
+    public function tolak(int $id, array $in): array
+    {
+        $idAdmin = $this->requireAdmin($in);
+        $alasan = trim((string) ($in['catatan'] ?? ''));
+        if ($alasan === '') {
+            throw new ValidationException('Alasan penolakan wajib diisi pada field catatan');
         }
 
-        $idStatus = $this->statusPembayaran->getIdByNama('Lunas');
+        $this->dao->transaction(function () use ($id, $idAdmin, $alasan) {
+            $p = $this->mustFind($id);
+            $this->dao->lockBooking((int) $p['id_booking']);
+            $p = $this->mustFind($id);
 
-        if (!$idStatus) {
-            throw new Exception("Status Lunas tidak ditemukan");
+            $status = StatusPembayaran::fromArray([
+                'id' => $p['id_status_bayar'],
+                'nama_status' => $p['nama_status_bayar'],
+            ]);
+            if (!$status->isMenungguVerifikasi()) {
+                throw new ConflictException('Hanya pembayaran berstatus Menunggu Verifikasi yang dapat ditolak');
+            }
+            $this->dao->markRejected($id, $idAdmin, $alasan);
+        });
+
+        $detail = $this->mustFind($id);
+        $this->ws->emit('payment.rejected', $this->ringkas($detail) + ['catatan' => $alasan]);
+        return $detail;
+    }
+
+    public function delete(int $id): void
+    {
+        $p = $this->mustFind($id);
+        $status = StatusPembayaran::fromArray([
+            'id' => $p['id_status_bayar'],
+            'nama_status' => $p['nama_status_bayar'],
+        ]);
+        if ($status->isLunas()) {
+            throw new ConflictException('Pembayaran yang sudah terverifikasi tidak dapat dihapus');
+        }
+        $this->dao->deleteById($id);
+        $this->ws->emit('payment.deleted', [
+            'id' => $id,
+            'id_booking' => (int) $p['id_booking'],
+            'kode_booking' => $p['kode_booking'],
+        ]);
+    }
+
+    // ---------- helper ----------
+
+    /** Validasi aturan bisnis dan bentuk data siap simpan. $excludeId dipakai saat edit. */
+    private function prepare(int $idBooking, PaymentType $type, array $in, int $excludeId = 0): array
+    {
+        $r = $this->dao->ringkasan($idBooking, $excludeId);
+        if (!$r) {
+            throw new NotFoundException('Booking tidak ditemukan');
+        }
+        if (in_array((int) $r['id_status'], [BookingStatus::SELESAI, BookingStatus::DIBATALKAN], true)) {
+            throw new ConflictException('Booking yang sudah selesai atau dibatalkan tidak dapat menerima pembayaran');
+        }
+        if ((int) $r['jml_menunggu'] > 0) {
+            throw new ConflictException('Masih ada pembayaran yang menunggu verifikasi untuk booking ini');
         }
 
-        $this->pembayaranDAO->updateStatus(
-            $id, $idStatus, (int) $data['id_admin'], $data['catatan'] ?? null
+        $jumlahIn = (isset($in['jumlah_bayar']) && $in['jumlah_bayar'] !== '') ? (float) $in['jumlah_bayar'] : null;
+        if ($jumlahIn !== null && $jumlahIn <= 0) {
+            throw new ValidationException('Jumlah bayar harus lebih dari 0');
+        }
+        $jumlah = $type->validate($r, $jumlahIn);       // aturan DP / Pelunasan (polymorphism)
+
+        $row = $this->dao->findMetode((int) $in['id_metode']);
+        if (!$row) {
+            throw new NotFoundException('Metode pembayaran tidak ditemukan');
+        }
+        $metode = MetodePembayaran::fromArray($row);
+
+        $pembayaran = new Pembayaran(
+            $idBooking,
+            $type->jenis(),
+            $metode->getId(),
+            $jumlah,
+            isset($in['bukti_pembayaran']) ? (string) $in['bukti_pembayaran'] : null,
+            isset($in['catatan']) ? (string) $in['catatan'] : null
         );
-        $this->pembayaranDAO->konfirmasiBooking($pembayaran['id_booking']);
-        $this->notifyRealTime('payment.verified', ['id_pembayaran' => (int) $id]);
-        $this->notifyRealTime('booking.status_updated', ['id_booking' => (int) $pembayaran['id_booking']]);
+        if ($metode->wajibBukti()) {
+            $pembayaran->validasiBukti($metode->getNamaMetode());
+        }
+
+        return $pembayaran->toDbArray();
     }
 
-    // Edit selama belum Lunas; yang Ditolak harus dibuat ulang
-    public function updatePembayaran($id, $data)
+    private function requireAdmin(array $in): int
     {
-        $p = $this->getPembayaranById($id);
-        if ($p['nama_status'] !== 'Menunggu Verifikasi') {
-            throw new Exception('Hanya pembayaran Menunggu Verifikasi yang bisa diedit');
+        $idAdmin = (int) ($in['id_admin'] ?? 0);
+        if ($idAdmin <= 0 || !$this->dao->adminExists($idAdmin)) {
+            throw new ValidationException('id_admin tidak valid');
         }
-        $data += $p;
-        if (!$this->pembayaranDAO->getMetodeById($data['id_metode'])) {
-            throw new Exception('Metode pembayaran tidak ditemukan');
-        }
-        $this->pembayaranDAO->update(
-            $id, $data['id_metode'], $data['bukti_pembayaran'], $data['catatan']
-        );
-        $this->notifyRealTime('payment.updated', ['id_pembayaran' => (int) $id]);
+        return $idAdmin;
     }
 
-    // Menolak pembayaran
-    public function rejectPembayaran($id, $data)
+    private function mustFind(int $id): array
     {
-        if (
-            !isset($data['id_admin']) ||
-            !is_numeric($data['id_admin']) ||
-            $data['id_admin'] <= 0
-        ) {
-            throw new Exception("ID admin wajib diisi");
+        $p = $id > 0 ? $this->dao->findDetail($id) : null;
+        if (!$p) {
+            throw new NotFoundException('Data pembayaran tidak ditemukan');
         }
-
-        $pembayaran = $this->getPembayaranById($id);
-
-        if ($pembayaran['nama_status'] !== 'Menunggu Verifikasi') {
-            throw new Exception(
-                "Pembayaran tidak dalam status Menunggu Verifikasi"
-            );
-        }
-
-        $idStatus = $this->statusPembayaran->getIdByNama('Ditolak');
-
-        if (!$idStatus) {
-            throw new Exception("Status Ditolak tidak ditemukan");
-        }
-
-        if (
-            !isset($data['catatan']) ||
-            trim($data['catatan']) === ''
-        ) {
-            throw new Exception("Alasan penolakan wajib diisi");
-        }
-
-        $this->pembayaranDAO->updateStatus(
-            $id, $idStatus, (int) $data['id_admin'], $data['catatan']
-        );
-        $this->notifyRealTime('payment.rejected', ['id_pembayaran' => (int) $id, 'catatan' => $data['catatan']]);
+        return $p;
     }
 
-    // Riwayat pembayaran berdasarkan booking
-    public function getHistoryByBooking($idBooking)
+    private function nullIfEmpty($v): ?string
     {
-        if (!is_numeric($idBooking) || $idBooking <= 0) {
-            throw new Exception("ID booking tidak valid");
-        }
-
-        if (!$this->pembayaranDAO->getBooking($idBooking)) {
-            throw new Exception("Data booking tidak ditemukan");
-        }
-
-        return $this->pembayaranDAO->getHistoryByBooking($idBooking);
+        $v = trim((string) $v);
+        return $v === '' ? null : $v;
     }
 
-    private function notifyRealTime(string $event, array $data): void
+    private function ringkas(array $p): array
     {
-        $context = stream_context_create(['http' => [
-            'method' => 'POST',
-            'header' => "Content-Type: application/json\r\n",
-            'content' => json_encode(['event' => $event, 'data' => $data]),
-            'timeout' => 3.0,
-            'ignore_errors' => true
-        ]]);
-        @file_get_contents('http://localhost:3000/notify', false, $context);
+        return array_intersect_key($p, array_flip([
+            'id', 'id_booking', 'kode_booking', 'nama_pelanggan', 'jenis_pembayaran', 'jumlah_bayar',
+            'nama_metode', 'id_status_bayar', 'nama_status_bayar',
+        ]));
     }
 }

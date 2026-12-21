@@ -1,173 +1,119 @@
 <?php
-class Booking extends Model
+require_once __DIR__ . '/../config/Constants.php';
+require_once __DIR__ . '/../exceptions/AppException.php';
+
+class Booking
 {
-    // Mengambil seluruh data booking
+    public const JAM_BUKA = 8 * 3600;
+    public const JAM_TUTUP = 22 * 3600;
+    public const DURASI_MAKS = 8;
 
-    public function getAll($limit = 50, $offset = 0)
-    {
-        $sql = "SELECT
-                b.*,
-                sb.nama_status,
-                pl.nama AS nama_pelanggan,
-                l.nama_lapangan,
-                (SELECT COALESCE(SUM(p.jumlah_bayar), 0) FROM pembayaran p
-                  WHERE p.id_booking = b.id AND p.id_status_bayar = 3) AS total_dibayar
-            FROM booking b
-            LEFT JOIN pelanggan pl ON b.id_pelanggan = pl.id
-            LEFT JOIN lapangan l ON b.id_lapangan = l.id
-            LEFT JOIN status_booking sb
-                ON b.id_status = sb.id
-            ORDER BY b.id DESC
-            LIMIT :limit OFFSET :offset";
+    private ?int $id = null;
+    private string $kodeBooking;
+    private int $idPelanggan;
+    private int $idLapangan;
+    private int $idAdmin;
+    private int $idStatus = BookingStatus::MENUNGGU;
+    private string $tanggalMain;
+    private string $jamMulai;
+    private string $jamSelesai;
+    private int $durasi;
+    private float $hargaPerJam;
+    private float $totalHarga;
+    private ?string $catatan;
 
-        $stmt = $this->conn->prepare($sql);
-
-        $stmt->bindValue(':limit', (int) $limit, PDO::PARAM_INT);
-        $stmt->bindValue(':offset', (int) $offset, PDO::PARAM_INT);
-
-        $stmt->execute();
-
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-
-    // Mengambil booking berdasarkan ID
-    public function getById($id)
-    {
-        $sql = "SELECT *
-                FROM booking
-                WHERE id = :id";
-
-        $stmt = $this->conn->prepare($sql);
-        $stmt->execute(['id' => $id]);
-
-        return $stmt->fetch(PDO::FETCH_ASSOC);
-    }
-
-    // Memeriksa bentrok jadwal lapangan
-    public function checkAvailability(
-        $idLapangan,
-        $tanggalMain,
-        $jamMulai,
-        $jamSelesai,
-        $kecualiId = 0
+    /** $hargaPerJam wajib berasal dari tabel lapangan, bukan dari client. */
+    public function __construct(
+        int $idPelanggan, int $idLapangan, int $idAdmin,
+        string $tanggalMain, string $jamMulai, $durasi,
+        float $hargaPerJam, ?string $catatan = null
     ) {
-        $sql = "SELECT COUNT(*) AS total
-                FROM booking
-                WHERE id_lapangan = :id_lapangan
-                AND tanggal_main = :tanggal_main
-                AND id <> :kecuali
-                AND jam_mulai < :jam_selesai
-                AND jam_selesai > :jam_mulai
-                AND id_status NOT IN (
-                    SELECT id FROM status_booking
-                    WHERE nama_status = 'Dibatalkan'
-                )";
+        if ($hargaPerJam <= 0) {
+            throw new ValidationException('Harga lapangan tidak valid');
+        }
+        $j = self::hitungJadwal($tanggalMain, $jamMulai, $durasi);
 
-        $stmt = $this->conn->prepare($sql);
-
-        $stmt->execute([
-            'id_lapangan' => $idLapangan,
-            'tanggal_main' => $tanggalMain,
-            'jam_mulai' => $jamMulai,
-            'jam_selesai' => $jamSelesai,
-            'kecuali' => $kecualiId
-        ]);
-
-        return $stmt->fetch(PDO::FETCH_ASSOC)['total'] == 0;
+        $this->kodeBooking = 'BGR-' . date('YmdHis') . '-' . random_int(1000, 9999);
+        $this->idPelanggan = $idPelanggan;
+        $this->idLapangan = $idLapangan;
+        $this->idAdmin = $idAdmin;
+        $this->tanggalMain = $j['tanggal'];
+        $this->jamMulai = $j['mulai'];
+        $this->jamSelesai = $j['selesai'];
+        $this->durasi = $j['durasi'];
+        $this->hargaPerJam = $hargaPerJam;
+        $this->totalHarga = $hargaPerJam * $j['durasi'];
+        $this->catatan = self::nullIfEmpty($catatan);
     }
 
-    // Menambahkan booking
-    public function create($data)
+    /** Validasi tanggal, jam, durasi, jam operasional. Jam dikembalikan dalam format HH:MM:SS. */
+    public static function hitungJadwal(string $tanggal, string $jamMulai, $durasi): array
     {
-        $sql = "INSERT INTO booking (
-                    kode_booking,
-                    id_pelanggan,
-                    id_lapangan,
-                    id_admin,
-                    id_status,
-                    tanggal_main,
-                    jam_mulai,
-                    jam_selesai,
-                    durasi,
-                    harga_per_jam,
-                    total_harga,
-                    catatan
-                ) VALUES (
-                    :kode_booking,
-                    :id_pelanggan,
-                    :id_lapangan,
-                    :id_admin,
-                    :id_status,
-                    :tanggal_main,
-                    :jam_mulai,
-                    :jam_selesai,
-                    :durasi,
-                    :harga_per_jam,
-                    :total_harga,
-                    :catatan
-                )";
-
-        $stmt = $this->conn->prepare($sql);
-        $stmt->execute($data);
-
-        return $this->conn->lastInsertId();
+        $d = DateTime::createFromFormat('Y-m-d', $tanggal);
+        if (!$d || $d->format('Y-m-d') !== $tanggal) {
+            throw new ValidationException('Format tanggal harus YYYY-MM-DD');
+        }
+        if (!preg_match('/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/', $jamMulai, $m)) {
+            throw new ValidationException('Format jam harus HH:MM atau HH:MM:SS');
+        }
+        $durasi = filter_var($durasi, FILTER_VALIDATE_INT);
+        if ($durasi === false || $durasi < 1) {
+            throw new ValidationException('Durasi minimal 1 jam');
+        }
+        if ($durasi > self::DURASI_MAKS) {
+            throw new ValidationException('Durasi maksimal ' . self::DURASI_MAKS . ' jam');
+        }
+        $mulai = (int) $m[1] * 3600 + (int) $m[2] * 60 + (int) ($m[3] ?? 0);
+        $selesai = $mulai + $durasi * 3600;
+        if ($mulai < self::JAM_BUKA || $selesai > self::JAM_TUTUP) {
+            throw new ValidationException('Jam operasional adalah 08:00 sampai 22:00');
+        }
+        return [
+            'tanggal' => $tanggal, 'durasi' => $durasi,
+            'mulai' => gmdate('H:i:s', $mulai), 'selesai' => gmdate('H:i:s', $selesai), 'mulaiDetik' => $mulai,
+        ];
     }
 
-    // Mengubah status booking
-    public function updateStatus($id, $idStatus)
-    {
-        $sql = "UPDATE booking
-                SET id_status = :id_status
-                WHERE id = :id";
+    public function getId(): ?int            { return $this->id; }
+    public function getKodeBooking(): string { return $this->kodeBooking; }
+    public function getIdPelanggan(): int    { return $this->idPelanggan; }
+    public function getIdLapangan(): int     { return $this->idLapangan; }
+    public function getIdAdmin(): int        { return $this->idAdmin; }
+    public function getIdStatus(): int       { return $this->idStatus; }
+    public function getTanggalMain(): string { return $this->tanggalMain; }
+    public function getJamMulai(): string    { return $this->jamMulai; }
+    public function getJamSelesai(): string  { return $this->jamSelesai; }
+    public function getDurasi(): int         { return $this->durasi; }
+    public function getHargaPerJam(): float  { return $this->hargaPerJam; }
+    public function getTotalHarga(): float   { return $this->totalHarga; }
+    public function getCatatan(): ?string    { return $this->catatan; }
 
-        $stmt = $this->conn->prepare($sql);
-
-        return $stmt->execute([
-            'id_status' => $idStatus,
-            'id' => $id
-        ]);
-    }
-    public function update($id, $data)
+    public function toArray(): array
     {
-        $set = implode(', ', array_map(fn($k) => "$k = :$k", array_keys($data)));
-        $this->conn->prepare("UPDATE booking SET $set WHERE id = :id")
-            ->execute($data + ['id' => $id]);
+        return ['id' => $this->id] + $this->toDbArray();
     }
 
-    public function cancel($id, $alasan)
+    public function toDbArray(): array
     {
-        $this->conn->prepare("UPDATE booking SET id_status = 4,
-            waktu_pembatalan = NOW(), alasan_pembatalan = :alasan WHERE id = :id")
-            ->execute(['alasan' => $alasan, 'id' => $id]);
+        return [
+            'kode_booking' => $this->kodeBooking,
+            'id_pelanggan' => $this->idPelanggan,
+            'id_lapangan' => $this->idLapangan,
+            'id_admin' => $this->idAdmin,
+            'id_status' => $this->idStatus,
+            'tanggal_main' => $this->tanggalMain,
+            'jam_mulai' => $this->jamMulai,
+            'jam_selesai' => $this->jamSelesai,
+            'durasi' => $this->durasi,
+            'harga_per_jam' => $this->hargaPerJam,
+            'total_harga' => $this->totalHarga,
+            'catatan' => $this->catatan,
+        ];
     }
 
-    public function adaPembayaran($id)
+    private static function nullIfEmpty($v): ?string
     {
-        $stmt = $this->conn->prepare("SELECT COUNT(*) FROM pembayaran
-            WHERE id_booking = ? AND id_status_bayar <> 4");
-        $stmt->execute([$id]);
-        return $stmt->fetchColumn() > 0;
-    }
-
-    public function totalDibayar($id)
-    {
-        $stmt = $this->conn->prepare("SELECT COALESCE(SUM(jumlah_bayar), 0)
-            FROM pembayaran WHERE id_booking = ? AND id_status_bayar = 3");
-        $stmt->execute([$id]);
-        return (float) $stmt->fetchColumn();
-    }
-
-    public function getLapanganById($id)
-    {
-        $query = "SELECT id, nama_lapangan, harga_per_jam
-              FROM lapangan
-              WHERE id = :id";
-
-        $stmt = $this->conn->prepare($query);
-        $stmt->bindParam(':id', $id);
-        $stmt->execute();
-
-        return $stmt->fetch(PDO::FETCH_ASSOC);
+        $v = trim((string) $v);
+        return $v === '' ? null : $v;
     }
 }

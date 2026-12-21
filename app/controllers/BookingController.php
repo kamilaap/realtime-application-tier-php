@@ -1,107 +1,71 @@
 <?php
-
+require_once __DIR__ . '/../core/Controller.php';
+require_once __DIR__ . '/../services/BookingService.php';
 
 class BookingController extends Controller
 {
-    private $bookingService;
+    private BookingService $service;
 
-    public function __construct()
+    public function __construct(PDO $db)
     {
-        $db = (new Database())->getConnection();
-        $this->bookingService = new BookingService($db);
+        $this->service = new BookingService($db);
     }
 
-    // GET: Menampilkan seluruh booking
-    public function index()
+    public function index(): void
     {
-        try {
-            $data = $this->bookingService->getAllBooking();
-
-            $this->success($data, 'Data booking berhasil diambil');
-        } catch (Exception $e) {
-            $this->error($e->getMessage(), 500);
-        }
+        [$limit, $offset] = $this->paging();
+        $this->handle(function () use ($limit, $offset) {
+            $r = $this->service->list(
+                $this->filters(['q', 'tanggal_main', 'id_status', 'id_lapangan', 'id_pelanggan']), $limit, $offset);
+            $this->meta = ['has_more' => $r['has_more'], 'limit' => $limit, 'offset' => $offset];
+            return $r['items'];
+        }, 200, 'Data booking berhasil diambil');
     }
 
-    // GET: Menampilkan detail booking
-    public function show($id)
+    public function availability(): void
     {
-        try {
-            $data = $this->bookingService->getBookingById($id);
-
-            $this->success($data, 'Detail booking berhasil diambil');
-        } catch (Exception $e) {
-            $status = $e->getMessage() === 'Data booking tidak ditemukan'
-                ? 404 : 400;
-
-            $this->error($e->getMessage(), $status);
-        }
+        $this->handle(fn() => $this->service->cekKetersediaan($_GET), 200, 'Pengecekan ketersediaan berhasil');
     }
 
-    // POST: Membuat booking baru
-    public function create()
+    public function show($id): void
     {
-        try {
-            $input = $this->getJsonInput();
+        $this->handle(fn() => $this->service->get((int) $id), 200, 'Detail booking berhasil diambil');
+    }
 
-            if (!is_array($input)) {
-                throw new Exception('Format JSON tidak valid');
+    public function store(): void
+    {
+        $this->handle(fn() => $this->service->create($this->input()), 201, 'Booking berhasil dibuat');
+    }
+
+    public function update($id): void
+    {
+        $this->handle(fn() => $this->service->update((int) $id, $this->input()), 200, 'Booking berhasil diperbarui');
+    }
+
+    public function updateStatus($id): void
+    {
+        $this->handle(function () use ($id) {
+            $in = $this->input();
+            if (!isset($in['id_status'])) {
+                throw new ValidationException('id_status wajib diisi');
             }
-
-            $result = $this->bookingService->createBooking($input);
-
-
-            $this->success($result, 'Booking berhasil dibuat', 201);
-        } catch (Exception $e) {
-            $this->error($e->getMessage(), 400);
-        }
+            return $this->service->updateStatus((int) $id, (int) $in['id_status'], $in['alasan_pembatalan'] ?? null);
+        }, 200, 'Status booking berhasil diperbarui');
     }
 
-    // PUT: Mengubah status booking
-    public function updateStatus($id)
+    public function cancel($id): void
     {
-        try {
-            $input = $this->getJsonInput();
-
-            if (!is_array($input) || !isset($input['id_status'])) {
-                throw new Exception('ID status wajib diisi');
-            }
-
-            $this->bookingService->updateBookingStatus(
-                $id,
-                $input['id_status']
-            );
-
-            $this->success(null, 'Status booking berhasil diperbarui');
-        } catch (Exception $e) {
-            $this->error($e->getMessage(), 400);
-        }
+        $this->handle(function () use ($id) {
+            $in = $this->input();
+            return $this->service->cancel((int) $id, $in['alasan_pembatalan'] ?? null);
+        }, 200, 'Booking berhasil dibatalkan');
     }
 
-    // PUT: Mengedit booking
-    public function update($id)
+    public function destroy($id): void
     {
-        try {
-            $input = $this->getJsonInput();
-            if (!is_array($input)) {
-                throw new Exception('Format JSON tidak valid');
-            }
-            $this->bookingService->updateBooking($id, $input);
-            $this->success(null, 'Booking berhasil diperbarui');
-        } catch (Exception $e) {
-            $this->error($e->getMessage(), 400);
-        }
-    }
-
-    // DELETE: Membatalkan booking
-    public function delete($id)
-    {
-        try {
-            $input = $this->getJsonInput();
-            $this->bookingService->cancelBooking($id, $input['alasan'] ?? null);
-            $this->success(null, 'Booking berhasil dibatalkan');
-        } catch (Exception $e) {
-            $this->error($e->getMessage(), 400);
-        }
+        $this->handle(function () use ($id) {
+            $this->service->delete((int) $id);
+            return null;
+        }, 200, 'Booking berhasil dihapus');
     }
 }

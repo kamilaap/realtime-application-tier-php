@@ -1,113 +1,62 @@
 <?php
-
+require_once __DIR__ . '/../core/Controller.php';
+require_once __DIR__ . '/../services/PembayaranService.php';
 
 class PembayaranController extends Controller
 {
-    private $pembayaranService;
+    private PembayaranService $service;
 
-    public function __construct()
+    public function __construct(PDO $db)
     {
-        $db = (new Database())->getConnection();
-        $this->pembayaranService = new PembayaranService($db);
+        $this->service = new PembayaranService($db);
     }
 
-    // GET: Menampilkan seluruh pembayaran
-    public function index()
+    public function index(): void
     {
-        try {
-            $data = $this->pembayaranService->getAllPembayaran();
-
-            $this->success($data, 'Data pembayaran berhasil diambil');
-        } catch (Exception $e) {
-            $this->error($e->getMessage(), 500);
-        }
+        [$limit, $offset] = $this->paging();
+        $this->handle(function () use ($limit, $offset) {
+            $r = $this->service->list(
+                $this->filters(['q', 'id_status_bayar', 'id_booking', 'jenis_pembayaran']), $limit, $offset);
+            $this->meta = ['has_more' => $r['has_more'], 'limit' => $limit, 'offset' => $offset];
+            return $r['items'];
+        }, 200, 'Data pembayaran berhasil diambil');
     }
 
-    // GET: Menampilkan detail pembayaran
-    public function show($id)
+    public function show($id): void
     {
-        try {
-            $data = $this->pembayaranService->getPembayaranById($id);
-
-            $this->success($data, 'Detail pembayaran berhasil diambil');
-        } catch (Exception $e) {
-            $status = $e->getMessage() === 'Data pembayaran tidak ditemukan'
-                ? 404 : 400;
-
-            $this->error($e->getMessage(), $status);
-        }
+        $this->handle(fn() => $this->service->get((int) $id), 200, 'Detail pembayaran berhasil diambil');
     }
 
-    // POST: Membuat pembayaran
-    public function create()
+    public function ringkasan($idBooking): void
     {
-        try {
-            $input = $this->getJsonInput();
-
-            $result = $this->pembayaranService->createPembayaran($input);
-
-
-            $this->success($result, 'Pembayaran berhasil dibuat', 201);
-        } catch (Exception $e) {
-            $this->error($e->getMessage(), 400);
-        }
+        $this->handle(fn() => $this->service->ringkasan((int) $idBooking), 200, 'Ringkasan pembayaran booking berhasil diambil');
     }
 
-    // PUT: Memverifikasi pembayaran
-    public function verify($id)
+    public function store(): void
     {
-        try {
-            $input = $this->getJsonInput();
-
-            $this->pembayaranService->verifyPembayaran($id, $input);
-
-
-            $this->success(null, 'Pembayaran berhasil diverifikasi dan dinyatakan Lunas');
-        } catch (Exception $e) {
-            $this->error($e->getMessage(), 400);
-        }
+        $this->handle(fn() => $this->service->create($this->input()), 201, 'Pembayaran berhasil dicatat');
     }
 
-    // PUT: Menolak pembayaran
-    public function reject($id)
+    public function update($id): void
     {
-        try {
-            $input = $this->getJsonInput();
-
-            $this->pembayaranService->rejectPembayaran($id, $input);
-
-
-            $this->success(null, 'Pembayaran berhasil ditolak');
-        } catch (Exception $e) {
-            $this->error($e->getMessage(), 400);
-        }
+        $this->handle(fn() => $this->service->update((int) $id, $this->input()), 200, 'Pembayaran berhasil diperbarui');
     }
 
-    // PUT: Mengedit pembayaran
-    public function update($id)
+    public function verifikasi($id): void
     {
-        try {
-            $this->pembayaranService->updatePembayaran($id, $this->getJsonInput());
-            $this->success(null, 'Pembayaran berhasil diperbarui');
-        } catch (Exception $e) {
-            $this->error($e->getMessage(), 400);
-        }
+        $this->handle(fn() => $this->service->verifikasi((int) $id, $this->input()), 200, 'Pembayaran berhasil diverifikasi');
     }
 
-    // GET: Riwayat pembayaran berdasarkan booking
-    public function history($idBooking)
+    public function tolak($id): void
     {
-        try {
-            $data = $this->pembayaranService->getHistoryByBooking(
-                $idBooking
-            );
+        $this->handle(fn() => $this->service->tolak((int) $id, $this->input()), 200, 'Pembayaran ditolak');
+    }
 
-            $this->success($data, 'Riwayat pembayaran berhasil diambil');
-        } catch (Exception $e) {
-            $status = $e->getMessage() === 'Data booking tidak ditemukan'
-                ? 404 : 400;
-
-            $this->error($e->getMessage(), $status);
-        }
+    public function destroy($id): void
+    {
+        $this->handle(function () use ($id) {
+            $this->service->delete((int) $id);
+            return null;
+        }, 200, 'Pembayaran berhasil dihapus');
     }
 }
