@@ -1,40 +1,56 @@
-
 <?php
 
 class WebSocketService
 {
-    private static $url = 'http://localhost:3000/notify';
+    private string $url;
+    private string $secret;
 
-    public static function send($event, $data)
+    public function __construct()
+    {
+        $this->url = getenv('WS_EMIT_URL') ?: 'http://127.0.0.1:3000/notify';
+        $this->secret = getenv('WS_SECRET') ?: '';
+    }
+
+    public function emit(string $event, array $data = []): bool
     {
         $payload = json_encode([
             'event' => $event,
-            'data' => $data
-        ]);
+            'data' => $data,
+            'timestamp' => date('c'),
+        ], JSON_UNESCAPED_UNICODE);
 
-        $ch = curl_init(self::$url);
+        $header = "Content-Type: application/json\r\n";
+        if ($this->secret !== '') {
+            $header .= "X-WS-Secret: {$this->secret}\r\n";
+        }
 
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $payload,
-            CURLOPT_HTTPHEADER => [
-                'Content-Type: application/json'
-            ],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 3
-        ]);
+        $ctx = stream_context_create(['http' => [
+            'method' => 'POST',
+            'header' => $header,
+            'content' => $payload,
+            'timeout' => 1.5,
+            'ignore_errors' => true,
+        ]]);
 
-        $response = curl_exec($ch);
-        $error = curl_error($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        curl_close($ch);
-
-        if ($response === false || $httpCode < 200 || $httpCode >= 300) {
-            error_log('WebSocket notification failed: ' . $error);
+        $result = @file_get_contents($this->url, false, $ctx);
+        if ($result === false) {
+            error_log("[BOOGOR][WS] Gagal mengirim event $event ke {$this->url}");
             return false;
         }
 
+        $status = $this->statusCode($http_response_header ?? []);
+        if ($status >= 400) {
+            error_log("[BOOGOR][WS] Server membalas HTTP $status untuk event $event");
+            return false;
+        }
         return true;
+    }
+
+    private function statusCode(array $headers): int
+    {
+        if (isset($headers[0]) && preg_match('#HTTP/\S+\s+(\d{3})#', $headers[0], $m)) {
+            return (int) $m[1];
+        }
+        return 0;
     }
 }

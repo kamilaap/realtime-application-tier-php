@@ -1,0 +1,158 @@
+
+<?php
+
+date_default_timezone_set('Asia/Jakarta');
+
+require_once __DIR__ . '/../controllers/AuthController.php';
+require_once __DIR__ . '/../controllers/BookingController.php';
+require_once __DIR__ . '/../controllers/PembayaranController.php';
+require_once __DIR__ . '/../controllers/PelangganController.php';
+require_once __DIR__ . '/../controllers/DashboardController.php';
+require_once __DIR__ . '/../controllers/LaporanController.php';
+require_once __DIR__ . '/../controllers/LapanganController.php';
+require_once __DIR__ . '/../controllers/MaintenanceController.php';
+
+class App
+{
+    private PDO $db;
+
+    public function __construct(PDO $db)
+    {
+        $this->db = $db;
+    }
+
+    private function controller(string $name)
+    {
+        switch ($name) {
+            case 'auth':
+                return new AuthController($this->db);
+
+            case 'booking':
+                return new BookingController($this->db);
+
+            case 'pembayaran':
+                return new PembayaranController($this->db);
+
+            case 'pelanggan':
+                return new PelangganController($this->db);
+
+            case 'dashboard':
+                return new DashboardController();
+
+            case 'laporan':
+                return new LaporanController();
+
+            case 'lapangan':
+                return new LapanganController($this->db);
+
+            case 'maintenance':
+                return new MaintenanceController($this->db);
+
+            default:
+                throw new RuntimeException('Controller tidak ditemukan');
+        }
+    }
+
+    private const ROUTES = [
+        ['POST', '#/api/login/?$#', 'auth', 'login'],
+        ['POST', '#/api/logout/?$#', 'auth', 'logout'],
+
+        ['GET', '#/api/dashboard/?$#', 'dashboard', 'index'],
+
+        ['GET', '#/api/laporan/?$#', 'laporan', 'index'],
+
+        ['GET', '#/api/bookings/?$#', 'booking', 'index'],
+        ['POST', '#/api/bookings/?$#', 'booking', 'store'],
+
+        ['GET', '#/api/bookings/availability/?$#', 'booking', 'availability'],
+
+        ['GET', '#/api/bookings/(\d+)/pembayaran/?$#', 'pembayaran', 'ringkasan'],
+
+        ['PUT', '#/api/bookings/(\d+)/status/?$#', 'booking', 'updateStatus'],
+        ['PUT', '#/api/bookings/(\d+)/cancel/?$#', 'booking', 'cancel'],
+
+        ['GET', '#/api/bookings/(\d+)/?$', 'booking', 'show'],
+        ['PUT', '#/api/bookings/(\d+)/?$', 'booking', 'update'],
+        ['DELETE', '#/api/bookings/(\d+)/?$', 'booking', 'destroy'],
+
+        ['GET', '#/api/pembayaran/?$#', 'pembayaran', 'index'],
+        ['POST', '#/api/pembayaran/?$#', 'pembayaran', 'store'],
+
+        ['GET', '#/api/pembayaran/booking/(\d+)/?$', 'pembayaran', 'ringkasan'],
+
+        ['PUT', '#/api/pembayaran/(\d+)/verifikasi/?$#', 'pembayaran', 'verifikasi'],
+        ['PUT', '#/api/pembayaran/(\d+)/verify/?$#', 'pembayaran', 'verifikasi'],
+
+        ['PUT', '#/api/pembayaran/(\d+)/tolak/?$#', 'pembayaran', 'tolak'],
+        ['PUT', '#/api/pembayaran/(\d+)/reject/?$#', 'pembayaran', 'tolak'],
+
+        ['GET', '#/api/pembayaran/(\d+)/?$', 'pembayaran', 'show'],
+        ['PUT', '#/api/pembayaran/(\d+)/?$', 'pembayaran', 'update'],
+        ['DELETE', '#/api/pembayaran/(\d+)/?$', 'pembayaran', 'destroy'],
+
+        ['GET', '#/api/pelanggan/?$#', 'pelanggan', 'index'],
+        ['POST', '#/api/pelanggan/?$#', 'pelanggan', 'store'],
+        ['GET', '#/api/pelanggan/(\d+)/?$', 'pelanggan', 'show'],
+        ['PUT', '#/api/pelanggan/(\d+)/?$', 'pelanggan', 'update'],
+        ['DELETE', '#/api/pelanggan/(\d+)/?$', 'pelanggan', 'destroy'],
+
+        ['GET', '#/api/jenis-olahraga/?$#', 'lapangan', 'jenisOlahraga'],
+
+        ['GET', '#/api/lapangan/?$#', 'lapangan', 'index'],
+        ['POST', '#/api/lapangan/?$#', 'lapangan', 'store'],
+        ['GET', '#/api/lapangan/(\d+)/?$', 'lapangan', 'show'],
+        ['PUT', '#/api/lapangan/(\d+)/?$', 'lapangan', 'update'],
+        ['DELETE', '#/api/lapangan/(\d+)/?$', 'lapangan', 'destroy'],
+
+        ['GET', '#/api/prioritas-maintenance/?$#', 'maintenance', 'prioritas'],
+
+        ['GET', '#/api/maintenance/?$#', 'maintenance', 'index'],
+        ['POST', '#/api/maintenance/?$#', 'maintenance', 'store'],
+
+        ['PUT', '#/api/maintenance/(\d+)/status/?$#', 'maintenance', 'updateStatus'],
+
+        ['GET', '#/api/maintenance/(\d+)/?$', 'maintenance', 'show'],
+        ['PUT', '#/api/maintenance/(\d+)/?$', 'maintenance', 'update'],
+        ['DELETE', '#/api/maintenance/(\d+)/?$', 'maintenance', 'destroy'],
+    ];
+
+    public function dispatch(string $method, string $uri): bool
+    {
+        $pathMatched = false;
+
+        foreach (self::ROUTES as [$routeMethod, $pattern, $controllerName, $action]) {
+
+            if (!preg_match($pattern, $uri, $matches)) {
+                continue;
+            }
+
+            $pathMatched = true;
+
+            if ($routeMethod !== $method) {
+                continue;
+            }
+
+            array_shift($matches);
+
+            $controller = $this->controller($controllerName);
+            $result = $controller->$action(...$matches);
+            if (is_array($result)) {
+                echo json_encode($result);
+            }
+
+            return true;
+        }
+        if ($pathMatched) {
+            http_response_code(405);
+
+            echo json_encode([
+                'success' => false,
+                'message' => 'Method tidak diizinkan'
+            ]);
+
+            return true;
+        }
+
+        return false;
+    }
+}

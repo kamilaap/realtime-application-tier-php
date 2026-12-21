@@ -1,186 +1,141 @@
 <?php
+require_once __DIR__ . '/../core/Model.php';
+require_once __DIR__ . '/../config/Constants.php';
 
-class PembayaranDAO
+class PembayaranDAO extends Model
 {
-    private $conn;
+    private const DETAIL = "SELECT pb.*, b.kode_booking, b.total_harga, pl.nama AS nama_pelanggan,
+            mp.nama_metode, sp.nama_status AS nama_status_bayar
+        FROM pembayaran pb
+        JOIN booking b ON b.id = pb.id_booking
+        JOIN pelanggan pl ON pl.id = b.id_pelanggan
+        JOIN metode_pembayaran mp ON mp.id = pb.id_metode
+        JOIN status_pembayaran sp ON sp.id = pb.id_status_bayar";
 
-    public function __construct($db)
+    protected function table(): string
     {
-        $this->conn = $db;
+        return 'pembayaran';
     }
 
-    // Mengambil seluruh data pembayaran
-    public function getAll($limit = 50, $offset = 0)
+    public function search(array $f, int $limit, int $offset): array
     {
-        $sql = "SELECT
-                    p.*,
-                    mp.nama_metode,
-                    sp.nama_status,
-                    b.kode_booking
-                FROM pembayaran p
-                LEFT JOIN metode_pembayaran mp
-                    ON p.id_metode = mp.id
-                LEFT JOIN status_pembayaran sp
-                    ON p.id_status_bayar = sp.id
-                LEFT JOIN booking b
-                    ON p.id_booking = b.id
-                ORDER BY p.id DESC
-                LIMIT :limit OFFSET :offset";
+        $where = [];
+        $p = [];
+        if (!empty($f['q'])) {
+            $where[] = '(b.kode_booking LIKE :q1 OR pl.nama LIKE :q2)';
+            $p['q1'] = $p['q2'] = '%' . $f['q'] . '%';
+        }
+        if (!empty($f['id_status_bayar'])) {
+            $where[] = 'pb.id_status_bayar = :st';
+            $p['st'] = (int) $f['id_status_bayar'];
+        }
+        if (!empty($f['id_booking'])) {
+            $where[] = 'pb.id_booking = :bk';
+            $p['bk'] = (int) $f['id_booking'];
+        }
+        if (!empty($f['jenis_pembayaran'])) {
+            $where[] = 'pb.jenis_pembayaran = :jn';
+            $p['jn'] = $f['jenis_pembayaran'];
+        }
 
-        $stmt = $this->conn->prepare($sql);
-        $stmt->bindValue(':limit', (int) $limit, PDO::PARAM_INT);
-        $stmt->bindValue(':offset', (int) $offset, PDO::PARAM_INT);
-        $stmt->execute();
-
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $sql = self::DETAIL . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY pb.id DESC';
+        return $this->paginate($sql, $p, $limit, $offset);
     }
 
-    // Mengambil pembayaran berdasarkan ID
-    public function getById($id)
+    public function findDetail(int $id): ?array
     {
-        $sql = "SELECT
-                    p.*,
-                    mp.nama_metode,
-                    sp.nama_status,
-                    b.kode_booking
-                FROM pembayaran p
-                LEFT JOIN metode_pembayaran mp
-                    ON p.id_metode = mp.id
-                LEFT JOIN status_pembayaran sp
-                    ON p.id_status_bayar = sp.id
-                LEFT JOIN booking b
-                    ON p.id_booking = b.id
-                WHERE p.id = :id";
-
-        $stmt = $this->conn->prepare($sql);
-        $stmt->execute(['id' => $id]);
-
-        return $stmt->fetch(PDO::FETCH_ASSOC);
+        $row = $this->run(self::DETAIL . ' WHERE pb.id = :id', ['id' => $id])->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
     }
 
-    // Mengambil data booking untuk pembayaran
-    public function getBooking($idBooking)
+    public function listByBooking(int $idBooking): array
     {
-        $sql = "SELECT id, kode_booking, total_harga
-                FROM booking
-                WHERE id = :id";
-
-        $stmt = $this->conn->prepare($sql);
-        $stmt->execute(['id' => $idBooking]);
-
-        return $stmt->fetch(PDO::FETCH_ASSOC);
+        return $this->run('SELECT pb.*, mp.nama_metode, sp.nama_status AS nama_status_bayar
+                           FROM pembayaran pb
+                           JOIN metode_pembayaran mp ON mp.id = pb.id_metode
+                           JOIN status_pembayaran sp ON sp.id = pb.id_status_bayar
+                           WHERE pb.id_booking = :id ORDER BY pb.id', ['id' => $idBooking])->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    // Memeriksa apakah booking sudah memiliki pembayaran
-    public function getByBookingId($idBooking)
+    public function lockBooking(int $idBooking): bool
     {
-        $sql = "SELECT *
-                FROM pembayaran
-                WHERE id_booking = :id_booking";
-
-        $stmt = $this->conn->prepare($sql);
-        $stmt->execute(['id_booking' => $idBooking]);
-
-        return $stmt->fetch(PDO::FETCH_ASSOC);
+        return (bool) $this->run('SELECT id FROM booking WHERE id = :id FOR UPDATE', ['id' => $idBooking])->fetchColumn();
     }
 
-    // Mengambil metode pembayaran
-    public function getMetodeById($idMetode)
+    public function ringkasan(int $idBooking, int $excludeId = 0): ?array
     {
-        $sql = "SELECT *
-                FROM metode_pembayaran
-                WHERE id = :id";
-
-        $stmt = $this->conn->prepare($sql);
-        $stmt->execute(['id' => $idMetode]);
-
-        return $stmt->fetch(PDO::FETCH_ASSOC);
+        $row = $this->run('SELECT b.id, b.total_harga, b.id_status,
+                COALESCE(SUM(CASE WHEN pb.id_status_bayar = :lunas THEN pb.jumlah_bayar END), 0) AS terverifikasi,
+                COALESCE(SUM(CASE WHEN pb.id_status_bayar = :menunggu THEN 1 END), 0) AS jml_menunggu
+            FROM booking b
+            LEFT JOIN pembayaran pb ON pb.id_booking = b.id AND pb.id <> :ex
+            WHERE b.id = :id
+            GROUP BY b.id, b.total_harga, b.id_status', [
+            'lunas' => PaymentStatus::LUNAS,
+            'menunggu' => PaymentStatus::MENUNGGU_VERIFIKASI,
+            'ex' => $excludeId,
+            'id' => $idBooking,
+        ])->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
     }
 
-    // Mengambil ID status pembayaran berdasarkan nama
-    public function getStatusId($namaStatus)
+    public function findMetode(int $id): ?array
     {
-        $sql = "SELECT id
-                FROM status_pembayaran
-                WHERE nama_status = :nama_status";
-
-        $stmt = $this->conn->prepare($sql);
-        $stmt->execute(['nama_status' => $namaStatus]);
-
-        $result = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        return $result ? (int) $result['id'] : null;
+        $row = $this->run('SELECT id, nama_metode FROM metode_pembayaran WHERE id = :id', ['id' => $id])->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
     }
 
-    // Membuat pembayaran
-    public function create($data)
+    public function adminExists(int $id): bool
     {
-        $sql = "INSERT INTO pembayaran (
-                    id_booking,
-                    id_metode,
-                    id_status_bayar,
-                    jumlah_bayar,
-                    tanggal_bayar,
-                    bukti_pembayaran,
-                    diverifikasi_oleh,
-                    tanggal_verifikasi,
-                    catatan
-                ) VALUES (
-                    :id_booking,
-                    :id_metode,
-                    :id_status_bayar,
-                    :jumlah_bayar,
-                    :tanggal_bayar,
-                    :bukti_pembayaran,
-                    :diverifikasi_oleh,
-                    :tanggal_verifikasi,
-                    :catatan
-                )";
-
-        $stmt = $this->conn->prepare($sql);
-        $stmt->execute($data);
-
-        return $this->conn->lastInsertId();
+        return $this->exists('user', $id);
     }
 
-    // Mengubah status pembayaran
-    public function updateStatus($id, $idStatus, $idAdmin, $catatan = null)
+    public function insert(array $d): int
     {
-        $sql = "UPDATE pembayaran
-                SET id_status_bayar = :id_status_bayar,
-                    diverifikasi_oleh = :diverifikasi_oleh,
-                    tanggal_verifikasi = NOW(),
-                    catatan = :catatan
-                WHERE id = :id";
+        $this->run('INSERT INTO pembayaran
+            (id_booking, jenis_pembayaran, id_metode, id_status_bayar, jumlah_bayar, tanggal_bayar, bukti_pembayaran, catatan)
+            VALUES (:id_booking, :jenis, :id_metode, ' . PaymentStatus::MENUNGGU_VERIFIKASI . ', :jumlah, NOW(), :bukti, :catatan)', [
+            'id_booking' => $d['id_booking'],
+            'jenis' => $d['jenis_pembayaran'],
+            'id_metode' => $d['id_metode'],
+            'jumlah' => $d['jumlah_bayar'],
+            'bukti' => $d['bukti_pembayaran'],
+            'catatan' => $d['catatan'],
+        ]);
+        return (int) $this->conn->lastInsertId();
+    }
 
-        $stmt = $this->conn->prepare($sql);
-
-        return $stmt->execute([
-            'id_status_bayar' => $idStatus,
-            'diverifikasi_oleh' => $idAdmin,
-            'catatan' => $catatan,
-            'id' => $id
+    public function update(int $id, array $d): void
+    {
+        $this->run('UPDATE pembayaran SET jenis_pembayaran = :jenis, id_metode = :id_metode, jumlah_bayar = :jumlah,
+                    bukti_pembayaran = :bukti, catatan = :catatan, id_status_bayar = ' . PaymentStatus::MENUNGGU_VERIFIKASI . ',
+                    tanggal_bayar = NOW(), diverifikasi_oleh = NULL, tanggal_verifikasi = NULL
+                    WHERE id = :id', [
+            'jenis' => $d['jenis_pembayaran'],
+            'id_metode' => $d['id_metode'],
+            'jumlah' => $d['jumlah_bayar'],
+            'bukti' => $d['bukti_pembayaran'],
+            'catatan' => $d['catatan'],
+            'id' => $id,
         ]);
     }
 
-    // Mengambil riwayat pembayaran berdasarkan booking
-    public function getHistoryByBooking($idBooking)
+    public function markVerified(int $id, int $idAdmin, ?string $catatan): void
     {
-        $sql = "SELECT
-                    p.*,
-                    mp.nama_metode,
-                    sp.nama_status
-                FROM pembayaran p
-                LEFT JOIN metode_pembayaran mp
-                    ON p.id_metode = mp.id
-                LEFT JOIN status_pembayaran sp
-                    ON p.id_status_bayar = sp.id
-                WHERE p.id_booking = :id_booking
-                ORDER BY p.id DESC";
+        $this->setVerification($id, PaymentStatus::LUNAS, $idAdmin, $catatan);
+    }
 
-        $stmt = $this->conn->prepare($sql);
-        $stmt->execute(['id_booking' => $idBooking]);
+    public function markRejected(int $id, int $idAdmin, string $catatan): void
+    {
+        $this->setVerification($id, PaymentStatus::DITOLAK, $idAdmin, $catatan);
+    }
 
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    private function setVerification(int $id, int $status, int $idAdmin, ?string $catatan): void
+    {
+        $this->run(
+            'UPDATE pembayaran SET id_status_bayar = :st, diverifikasi_oleh = :adm,
+                    tanggal_verifikasi = NOW(), catatan = COALESCE(:cat, catatan) WHERE id = :id',
+            ['st' => $status, 'adm' => $idAdmin, 'cat' => $catatan, 'id' => $id]
+        );
     }
 }

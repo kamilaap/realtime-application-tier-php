@@ -1,98 +1,74 @@
 <?php
-
+require_once __DIR__ . '/../core/Controller.php';
 require_once __DIR__ . '/../services/BookingService.php';
-require_once __DIR__ . '/../services/WebSocketService.php';
 
-class BookingController
+class BookingController extends Controller
 {
-    private $bookingService;
+    private BookingService $service;
 
-    public function __construct($db)
+    public function __construct(PDO $db)
     {
-        $this->bookingService = new \BookingService($db);
+        $this->service = new BookingService($db);
     }
 
-    // Mengirim response JSON
-    private function response($status, $message, $data = null)
+    public function index(): void
     {
-        http_response_code($status);
-
-        echo json_encode([
-            'success' => $status >= 200 && $status < 300,
-            'message' => $message,
-            'data' => $data
-        ]);
-    }
-
-    // GET: Menampilkan seluruh booking
-    public function index()
-    {
-        try {
-            $data = $this->bookingService->getAllBooking();
-
-            $this->response(200, 'Data booking berhasil diambil', $data);
-        } catch (Exception $e) {
-            $this->response(500, $e->getMessage());
-        }
-    }
-
-    // GET: Menampilkan detail booking
-    public function show($id)
-    {
-        try {
-            $data = $this->bookingService->getBookingById($id);
-
-            $this->response(200, 'Detail booking berhasil diambil', $data);
-        } catch (Exception $e) {
-            $status = $e->getMessage() === 'Data booking tidak ditemukan'
-                ? 404 : 400;
-
-            $this->response($status, $e->getMessage());
-        }
-    }
-
-    // POST: Membuat booking baru
-    public function store()
-    {
-        try {
-            $input = json_decode(file_get_contents('php://input'), true);
-
-            if (!is_array($input)) {
-                throw new Exception('Format JSON tidak valid');
-            }
-
-            $result = $this->bookingService->createBooking($input);
-
-            // Kirim notifikasi WebSocket setelah booking berhasil dibuat
-            \WebSocketService::send('booking.created', [
-                'id_booking' => $result['id'],
-                'kode_booking' => $result['kode_booking']
-            ]);
-
-            $this->response(201, 'Booking berhasil dibuat', $result);
-        } catch (Exception $e) {
-            $this->response(400, $e->getMessage());
-        }
-    }
-
-    // PUT: Mengubah status booking
-    public function updateStatus($id)
-    {
-        try {
-            $input = json_decode(file_get_contents('php://input'), true);
-
-            if (!is_array($input) || !isset($input['id_status'])) {
-                throw new Exception('ID status wajib diisi');
-            }
-
-            $this->bookingService->updateBookingStatus(
-                $id,
-                $input['id_status']
+        [$limit, $offset] = $this->paging();
+        $this->handle(function () use ($limit, $offset) {
+            $r = $this->service->list(
+                $this->filters(['q', 'tanggal_main', 'id_status', 'id_lapangan', 'id_pelanggan']),
+                $limit,
+                $offset
             );
+            $this->meta = ['has_more' => $r['has_more'], 'limit' => $limit, 'offset' => $offset];
+            return $r['items'];
+        }, 200, 'Data booking berhasil diambil');
+    }
 
-            $this->response(200, 'Status booking berhasil diperbarui');
-        } catch (Exception $e) {
-            $this->response(400, $e->getMessage());
-        }
+    public function availability(): void
+    {
+        $this->handle(fn() => $this->service->cekKetersediaan($_GET), 200, 'Pengecekan ketersediaan berhasil');
+    }
+
+    public function show($id): void
+    {
+        $this->handle(fn() => $this->service->get((int) $id), 200, 'Detail booking berhasil diambil');
+    }
+
+    public function store(): void
+    {
+        $this->handle(fn() => $this->service->create($this->input()), 201, 'Booking berhasil dibuat');
+    }
+
+    public function update($id): void
+    {
+        $this->handle(fn() => $this->service->update((int) $id, $this->input()), 200, 'Booking berhasil diperbarui');
+    }
+
+    public function updateStatus($id): void
+    {
+        $this->handle(function () use ($id) {
+            $in = $this->input();
+            if (!isset($in['id_status'])) {
+                throw new ValidationException('id_status wajib diisi');
+            }
+            return $this->service->updateStatus((int) $id, (int) $in['id_status'], $in['alasan_pembatalan'] ?? null);
+        }, 200, 'Status booking berhasil diperbarui');
+    }
+
+    public function cancel($id): void
+    {
+        $this->handle(function () use ($id) {
+            $in = $this->input();
+            return $this->service->cancel((int) $id, $in['alasan_pembatalan'] ?? null);
+        }, 200, 'Booking berhasil dibatalkan');
+    }
+
+    public function destroy($id): void
+    {
+        $this->handle(function () use ($id) {
+            $this->service->delete((int) $id);
+            return null;
+        }, 200, 'Booking berhasil dihapus');
     }
 }
