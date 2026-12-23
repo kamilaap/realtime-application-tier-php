@@ -64,7 +64,7 @@ class MaintenanceController
 
             $result = $this->maintenanceService->createMaintenance($input);
 
-            \WebSocketService::send('maintenance.created', [
+            (new \WebSocketService())->emit('maintenance.created', [
                 'id' => $result['id'],
                 'status' => $result['status']
             ]);
@@ -86,7 +86,7 @@ class MaintenanceController
 
             $result = $this->maintenanceService->updateMaintenance($id, $input);
 
-            \WebSocketService::send('maintenance.updated', [
+            (new \WebSocketService())->emit('maintenance.updated', [
                 'id' => $result['id'],
                 'status' => $result['status']
             ]);
@@ -110,7 +110,7 @@ class MaintenanceController
             $result = $this->maintenanceService
                 ->updateMaintenanceStatus($id, $input['status']);
 
-            \WebSocketService::send('maintenance.status_updated', [
+            (new \WebSocketService())->emit('maintenance.status_updated', [
                 'id' => $result['id'],
                 'status' => $result['status']
             ]);
