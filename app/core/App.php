@@ -71,14 +71,14 @@ class App
         ['PUT', '#/api/bookings/(\d+)/status/?$#', 'booking', 'updateStatus'],
         ['PUT', '#/api/bookings/(\d+)/cancel/?$#', 'booking', 'cancel'],
 
-        ['GET', '#/api/bookings/(\d+)/?$', 'booking', 'show'],
-        ['PUT', '#/api/bookings/(\d+)/?$', 'booking', 'update'],
-        ['DELETE', '#/api/bookings/(\d+)/?$', 'booking', 'destroy'],
+        ['GET', '#/api/bookings/(\d+)/?$#', 'booking', 'show'],
+        ['PUT', '#/api/bookings/(\d+)/?$#', 'booking', 'update'],
+        ['DELETE', '#/api/bookings/(\d+)/?$#', 'booking', 'destroy'],
 
         ['GET', '#/api/pembayaran/?$#', 'pembayaran', 'index'],
         ['POST', '#/api/pembayaran/?$#', 'pembayaran', 'store'],
 
-        ['GET', '#/api/pembayaran/booking/(\d+)/?$', 'pembayaran', 'ringkasan'],
+        ['GET', '#/api/pembayaran/booking/(\d+)/?$#', 'pembayaran', 'ringkasan'],
 
         ['PUT', '#/api/pembayaran/(\d+)/verifikasi/?$#', 'pembayaran', 'verifikasi'],
         ['PUT', '#/api/pembayaran/(\d+)/verify/?$#', 'pembayaran', 'verifikasi'],
@@ -86,23 +86,23 @@ class App
         ['PUT', '#/api/pembayaran/(\d+)/tolak/?$#', 'pembayaran', 'tolak'],
         ['PUT', '#/api/pembayaran/(\d+)/reject/?$#', 'pembayaran', 'tolak'],
 
-        ['GET', '#/api/pembayaran/(\d+)/?$', 'pembayaran', 'show'],
-        ['PUT', '#/api/pembayaran/(\d+)/?$', 'pembayaran', 'update'],
-        ['DELETE', '#/api/pembayaran/(\d+)/?$', 'pembayaran', 'destroy'],
+        ['GET', '#/api/pembayaran/(\d+)/?$#', 'pembayaran', 'show'],
+        ['PUT', '#/api/pembayaran/(\d+)/?$#', 'pembayaran', 'update'],
+        ['DELETE', '#/api/pembayaran/(\d+)/?$#', 'pembayaran', 'destroy'],
 
         ['GET', '#/api/pelanggan/?$#', 'pelanggan', 'index'],
         ['POST', '#/api/pelanggan/?$#', 'pelanggan', 'store'],
-        ['GET', '#/api/pelanggan/(\d+)/?$', 'pelanggan', 'show'],
-        ['PUT', '#/api/pelanggan/(\d+)/?$', 'pelanggan', 'update'],
-        ['DELETE', '#/api/pelanggan/(\d+)/?$', 'pelanggan', 'destroy'],
+        ['GET', '#/api/pelanggan/(\d+)/?$#', 'pelanggan', 'show'],
+        ['PUT', '#/api/pelanggan/(\d+)/?$#', 'pelanggan', 'update'],
+        ['DELETE', '#/api/pelanggan/(\d+)/?$#', 'pelanggan', 'destroy'],
 
         ['GET', '#/api/jenis-olahraga/?$#', 'lapangan', 'jenisOlahraga'],
 
         ['GET', '#/api/lapangan/?$#', 'lapangan', 'index'],
         ['POST', '#/api/lapangan/?$#', 'lapangan', 'store'],
-        ['GET', '#/api/lapangan/(\d+)/?$', 'lapangan', 'show'],
-        ['PUT', '#/api/lapangan/(\d+)/?$', 'lapangan', 'update'],
-        ['DELETE', '#/api/lapangan/(\d+)/?$', 'lapangan', 'destroy'],
+        ['GET', '#/api/lapangan/(\d+)/?$#', 'lapangan', 'show'],
+        ['PUT', '#/api/lapangan/(\d+)/?$#', 'lapangan', 'update'],
+        ['DELETE', '#/api/lapangan/(\d+)/?$#', 'lapangan', 'destroy'],
 
         ['GET', '#/api/prioritas-maintenance/?$#', 'maintenance', 'prioritas'],
 
@@ -111,9 +111,9 @@ class App
 
         ['PUT', '#/api/maintenance/(\d+)/status/?$#', 'maintenance', 'updateStatus'],
 
-        ['GET', '#/api/maintenance/(\d+)/?$', 'maintenance', 'show'],
-        ['PUT', '#/api/maintenance/(\d+)/?$', 'maintenance', 'update'],
-        ['DELETE', '#/api/maintenance/(\d+)/?$', 'maintenance', 'destroy'],
+        ['GET', '#/api/maintenance/(\d+)/?$#', 'maintenance', 'show'],
+        ['PUT', '#/api/maintenance/(\d+)/?$#', 'maintenance', 'update'],
+        ['DELETE', '#/api/maintenance/(\d+)/?$#', 'maintenance', 'destroy'],
     ];
 
     public function dispatch(string $method, string $uri): bool
@@ -130,6 +130,17 @@ class App
 
             if ($routeMethod !== $method) {
                 continue;
+            }
+
+            if (!($controllerName === 'auth' && $action === 'login')
+                    && empty($_SESSION['user_id'])) {
+                http_response_code(401);
+                echo json_encode([
+                    'success' => false,
+                    'message' => 'Silakan login terlebih dahulu',
+                    'data' => null
+                ]);
+                return true;
             }
 
             array_shift($matches);
