@@ -142,6 +142,17 @@ class App
                 continue;
             }
 
+            if (!($controllerName === 'auth' && $action === 'login')
+                    && empty($_SESSION['user_id'])) {
+                http_response_code(401);
+                echo json_encode([
+                    'success' => false,
+                    'message' => 'Silakan login terlebih dahulu',
+                    'data' => null
+                ]);
+                return true;
+            }
+
             array_shift($matches);
 
             $controller = $this->controller($controllerName);

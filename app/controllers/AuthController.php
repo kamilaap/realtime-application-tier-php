@@ -35,6 +35,9 @@ class AuthController
                 $input['password'] ?? ''
             );
 
+            session_regenerate_id(true);
+            $_SESSION['user_id'] = $user['id'];
+
             $this->response(200, 'Login berhasil', $user);
         } catch (Exception $e) {
             $status = $e->getMessage() === 'Email atau password salah' ? 401 : 400;
@@ -44,6 +47,21 @@ class AuthController
 
     public function logout()
     {
+        $_SESSION = [];
+
+        if (ini_get('session.use_cookies')) {
+            $cookie = session_get_cookie_params();
+            setcookie(session_name(), '', [
+                'expires' => time() - 42000,
+                'path' => $cookie['path'],
+                'domain' => $cookie['domain'],
+                'secure' => $cookie['secure'],
+                'httponly' => $cookie['httponly'],
+                'samesite' => $cookie['samesite'] ?? 'Lax'
+            ]);
+        }
+
+        session_destroy();
         $this->response(200, 'Logout berhasil');
     }
 }
