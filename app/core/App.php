@@ -1,4 +1,3 @@
-
 <?php
 
 date_default_timezone_set('Asia/Jakarta');
@@ -54,13 +53,18 @@ class App
     }
 
     private const ROUTES = [
+
+        // AUTH
         ['POST', '#/api/login/?$#', 'auth', 'login'],
         ['POST', '#/api/logout/?$#', 'auth', 'logout'],
 
+        // DASHBOARD
         ['GET', '#/api/dashboard/?$#', 'dashboard', 'index'],
 
+        // LAPORAN
         ['GET', '#/api/laporan/?$#', 'laporan', 'index'],
 
+        // BOOKING
         ['GET', '#/api/bookings/?$#', 'booking', 'index'],
         ['POST', '#/api/bookings/?$#', 'booking', 'store'],
 
@@ -71,14 +75,15 @@ class App
         ['PUT', '#/api/bookings/(\d+)/status/?$#', 'booking', 'updateStatus'],
         ['PUT', '#/api/bookings/(\d+)/cancel/?$#', 'booking', 'cancel'],
 
-        ['GET', '#/api/bookings/(\d+)/?$', 'booking', 'show'],
-        ['PUT', '#/api/bookings/(\d+)/?$', 'booking', 'update'],
-        ['DELETE', '#/api/bookings/(\d+)/?$', 'booking', 'destroy'],
+        ['GET', '#/api/bookings/(\d+)/?$#', 'booking', 'show'],
+        ['PUT', '#/api/bookings/(\d+)/?$#', 'booking', 'update'],
+        ['DELETE', '#/api/bookings/(\d+)/?$#', 'booking', 'destroy'],
 
+        // PEMBAYARAN
         ['GET', '#/api/pembayaran/?$#', 'pembayaran', 'index'],
         ['POST', '#/api/pembayaran/?$#', 'pembayaran', 'store'],
 
-        ['GET', '#/api/pembayaran/booking/(\d+)/?$', 'pembayaran', 'ringkasan'],
+        ['GET', '#/api/pembayaran/booking/(\d+)/?$#', 'pembayaran', 'ringkasan'],
 
         ['PUT', '#/api/pembayaran/(\d+)/verifikasi/?$#', 'pembayaran', 'verifikasi'],
         ['PUT', '#/api/pembayaran/(\d+)/verify/?$#', 'pembayaran', 'verifikasi'],
@@ -86,34 +91,39 @@ class App
         ['PUT', '#/api/pembayaran/(\d+)/tolak/?$#', 'pembayaran', 'tolak'],
         ['PUT', '#/api/pembayaran/(\d+)/reject/?$#', 'pembayaran', 'tolak'],
 
-        ['GET', '#/api/pembayaran/(\d+)/?$', 'pembayaran', 'show'],
-        ['PUT', '#/api/pembayaran/(\d+)/?$', 'pembayaran', 'update'],
-        ['DELETE', '#/api/pembayaran/(\d+)/?$', 'pembayaran', 'destroy'],
+        ['GET', '#/api/pembayaran/(\d+)/?$#', 'pembayaran', 'show'],
+        ['PUT', '#/api/pembayaran/(\d+)/?$#', 'pembayaran', 'update'],
+        ['DELETE', '#/api/pembayaran/(\d+)/?$#', 'pembayaran', 'destroy'],
 
+        // PELANGGAN
         ['GET', '#/api/pelanggan/?$#', 'pelanggan', 'index'],
         ['POST', '#/api/pelanggan/?$#', 'pelanggan', 'store'],
-        ['GET', '#/api/pelanggan/(\d+)/?$', 'pelanggan', 'show'],
-        ['PUT', '#/api/pelanggan/(\d+)/?$', 'pelanggan', 'update'],
-        ['DELETE', '#/api/pelanggan/(\d+)/?$', 'pelanggan', 'destroy'],
+        ['GET', '#/api/pelanggan/(\d+)/?$#', 'pelanggan', 'show'],
+        ['PUT', '#/api/pelanggan/(\d+)/?$#', 'pelanggan', 'update'],
+        ['DELETE', '#/api/pelanggan/(\d+)/?$#', 'pelanggan', 'destroy'],
 
+        // JENIS OLAHRAGA
         ['GET', '#/api/jenis-olahraga/?$#', 'lapangan', 'jenisOlahraga'],
 
+        // LAPANGAN
         ['GET', '#/api/lapangan/?$#', 'lapangan', 'index'],
         ['POST', '#/api/lapangan/?$#', 'lapangan', 'store'],
-        ['GET', '#/api/lapangan/(\d+)/?$', 'lapangan', 'show'],
-        ['PUT', '#/api/lapangan/(\d+)/?$', 'lapangan', 'update'],
-        ['DELETE', '#/api/lapangan/(\d+)/?$', 'lapangan', 'destroy'],
+        ['GET', '#/api/lapangan/(\d+)/?$#', 'lapangan', 'show'],
+        ['PUT', '#/api/lapangan/(\d+)/?$#', 'lapangan', 'update'],
+        ['DELETE', '#/api/lapangan/(\d+)/?$#', 'lapangan', 'destroy'],
 
+        // PRIORITAS MAINTENANCE
         ['GET', '#/api/prioritas-maintenance/?$#', 'maintenance', 'prioritas'],
 
+        // MAINTENANCE
         ['GET', '#/api/maintenance/?$#', 'maintenance', 'index'],
         ['POST', '#/api/maintenance/?$#', 'maintenance', 'store'],
 
         ['PUT', '#/api/maintenance/(\d+)/status/?$#', 'maintenance', 'updateStatus'],
 
-        ['GET', '#/api/maintenance/(\d+)/?$', 'maintenance', 'show'],
-        ['PUT', '#/api/maintenance/(\d+)/?$', 'maintenance', 'update'],
-        ['DELETE', '#/api/maintenance/(\d+)/?$', 'maintenance', 'destroy'],
+        ['GET', '#/api/maintenance/(\d+)/?$#', 'maintenance', 'show'],
+        ['PUT', '#/api/maintenance/(\d+)/?$#', 'maintenance', 'update'],
+        ['DELETE', '#/api/maintenance/(\d+)/?$#', 'maintenance', 'destroy'],
     ];
 
     public function dispatch(string $method, string $uri): bool
@@ -135,13 +145,16 @@ class App
             array_shift($matches);
 
             $controller = $this->controller($controllerName);
+
             $result = $controller->$action(...$matches);
+
             if (is_array($result)) {
                 echo json_encode($result);
             }
 
             return true;
         }
+
         if ($pathMatched) {
             http_response_code(405);
 
