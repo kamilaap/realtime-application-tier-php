@@ -126,35 +126,42 @@ class App
         ['DELETE', '#/api/maintenance/(\d+)/?$#', 'maintenance', 'destroy'],
     ];
 
-    public function dispatch(string $method, string $uri): bool
-    {
-        $pathMatched = false;
+    
 
-        foreach (self::ROUTES as [$routeMethod, $pattern, $controllerName, $action]) {
+public function dispatch(string $method, string $uri): bool
+{
+    $pathMatched = false;
 
-            if (!preg_match($pattern, $uri, $matches)) {
-                continue;
-            }
+    foreach (self::ROUTES as [$routeMethod, $pattern, $controllerName, $action]) {
+        if (!preg_match($pattern, $uri, $matches)) {
+            continue;
+        }
 
-            $pathMatched = true;
+        $pathMatched = true;
 
-            if ($routeMethod !== $method) {
-                continue;
-            }
+        if ($routeMethod !== $method) {
+            continue;
+        }
 
-            if (!($controllerName === 'auth' && $action === 'login')
-                    && empty($_SESSION['user_id'])) {
-                http_response_code(401);
-                echo json_encode([
-                    'success' => false,
-                    'message' => 'Silakan login terlebih dahulu',
-                    'data' => null
-                ]);
-                return true;
-            }
+        // Login tidak membutuhkan session.
+        if (
+            !($controllerName === 'auth' && $action === 'login')
+            && empty($_SESSION['user_id'])
+        ) {
+            http_response_code(401);
 
-            array_shift($matches);
+            echo json_encode([
+                'success' => false,
+                'message' => 'Silakan login terlebih dahulu',
+                'data' => null
+            ]);
 
+            return true;
+        }
+
+        array_shift($matches);
+
+        try {
             $controller = $this->controller($controllerName);
 
             $result = $controller->$action(...$matches);
@@ -164,19 +171,35 @@ class App
             }
 
             return true;
-        }
 
-        if ($pathMatched) {
-            http_response_code(405);
+        } catch (Throwable $e) {
+            error_log('[BOOGOR][DISPATCH] ' . $e->getMessage());
+
+            http_response_code(500);
 
             echo json_encode([
                 'success' => false,
-                'message' => 'Method tidak diizinkan'
+                'message' => 'Terjadi kesalahan saat memproses request',
+                'data' => null
             ]);
 
             return true;
         }
+    }
 
-        return false;
+    // URL ditemukan, tetapi method HTTP tidak sesuai.
+    if ($pathMatched) {
+        http_response_code(405);
+
+        echo json_encode([
+            'success' => false,
+            'message' => 'Method tidak diizinkan',
+            'data' => null
+        ]);
+
+        return true;
+    }
+
+    return false;
     }
 }

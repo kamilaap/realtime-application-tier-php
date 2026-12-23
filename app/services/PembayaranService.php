@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/Constants.php';
 require_once __DIR__ . '/../exceptions/AppException.php';
-require_once __DIR__ . '/../dao/\PembayaranDAO.php';
+require_once __DIR__ . '/../dao/PembayaranDAO.php';
 require_once __DIR__ . '/../dao/BookingDAO.php';
 require_once __DIR__ . '/../models/Pembayaran.php';
 require_once __DIR__ . '/../models/MetodePembayaran.php';
