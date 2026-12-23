@@ -17,7 +17,6 @@ try {
         "message" => "Koneksi database berhasil!",
         "database" => $result["database_name"]
     ], JSON_PRETTY_PRINT);
-
 } catch (Exception $e) {
     http_response_code(500);
 
