@@ -141,7 +141,14 @@ class App
 
             try {
                 $controller = $this->controller($controllerName);
-                $result = $controller->$action(...$matches);
+
+                // Teruskan filter tanggal dari query string ke LaporanController.
+                // Contoh: /api/laporan?start_date=2025-12-01&end_date=2025-12-31
+                if ($controllerName === 'laporan' && $action === 'index') {
+                    $result = $controller->$action($_GET);
+                } else {
+                    $result = $controller->$action(...$matches);
+                }
 
                 if (is_array($result)) {
                     header('Content-Type: application/json; charset=utf-8');
