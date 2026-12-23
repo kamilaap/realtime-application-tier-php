@@ -74,7 +74,7 @@ class DashboardDAO
     {
         $sqlTotal = "SELECT
                         COUNT(*) AS total_lapangan,
-                        COALESCE(SUM(CASE WHEN status = 'Aktif' THEN 1 ELSE 0 END), 0) AS lapangan_aktif
+                        COALESCE(SUM(CASE WHEN status = 'Tersedia' THEN 1 ELSE 0 END), 0) AS lapangan_aktif
                      FROM lapangan";
         $stmtTotal = $this->db->query($sqlTotal);
         $rowLapangan = $stmtTotal ? ($stmtTotal->fetch(PDO::FETCH_ASSOC) ?: []) : [];

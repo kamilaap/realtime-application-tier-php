@@ -1,3 +1,4 @@
+
 <?php
 
 require_once __DIR__ . '/../dao/UserDAO.php';
@@ -26,7 +27,26 @@ class AuthService
 
         $user = $this->userDAO->findByEmail($email);
 
-        if (!$user || !password_verify($password, $user['password'])) {
+        if (!$user) {
+            throw new Exception('Email atau password salah');
+        }
+
+        $storedHash = $user['password'];
+
+        // Mendukung password_hash() dan hash SHA-256 lama.
+        $isValidPassword = password_verify($password, $storedHash);
+
+        if (
+            !$isValidPassword
+            && preg_match('/^[a-f0-9]{64}$/i', $storedHash)
+        ) {
+            $isValidPassword = hash_equals(
+                strtolower($storedHash),
+                hash('sha256', $password)
+            );
+        }
+
+        if (!$isValidPassword) {
             throw new Exception('Email atau password salah');
         }
 
