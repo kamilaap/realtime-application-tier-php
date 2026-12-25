@@ -58,15 +58,35 @@ abstract class Model
     }
 
     /** Menambah 1 baris untuk mendeteksi has_more tanpa COUNT(*) pada tabel besar. */
-    protected function paginate(string $sql, array $params, int $limit, int $offset): array
-    {
-        $params['limit'] = $limit + 1;
-        $params['offset'] = $offset;
-        $rows = $this->run($sql . ' LIMIT :limit OFFSET :offset', $params)->fetchAll(PDO::FETCH_ASSOC);
-        $hasMore = count($rows) > $limit;
-        if ($hasMore) {
-            array_pop($rows);
-        }
-        return ['items' => $rows, 'has_more' => $hasMore];
+    
+protected function paginate(
+    string $sql,
+    array $params,
+    int $limit,
+    int $offset
+): array {
+
+    // Batasi nilai agar tidak ada input negatif atau terlalu besar.
+    $limit = max(1, min(200, $limit));
+    $offset = max(0, $offset);
+
+    // LIMIT dan OFFSET dimasukkan sebagai integer yang sudah divalidasi.
+    $sql .= " LIMIT " . ($limit + 1)
+          . " OFFSET " . $offset;
+
+    $rows = $this->run($sql, $params)
+        ->fetchAll(PDO::FETCH_ASSOC);
+
+    $hasMore = count($rows) > $limit;
+
+    if ($hasMore) {
+        array_pop($rows);
     }
+
+    return [
+        'items' => $rows,
+        'has_more' => $hasMore
+    ];
+}
+
 }

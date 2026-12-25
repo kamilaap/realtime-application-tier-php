@@ -63,11 +63,18 @@ class PembayaranService
         $type = PaymentType::create((string) $in['jenis_pembayaran']);
 
         $id = $this->dao->transaction(function () use ($in, $idBooking, $type) {
-            if (!$this->dao->lockBooking($idBooking)) {
-                throw new NotFoundException('Booking tidak ditemukan');
-            }
-            return $this->dao->insert($this->prepare($idBooking, $type, $in));
-        });
+    if (!$this->dao->lockBooking($idBooking)) {
+        throw new NotFoundException('Booking tidak ditemukan');
+    }
+    $belum = $this->dao->findBelumBayar($idBooking);
+    $data = $this->prepare($idBooking, $type, $in, $belum ?? 0);
+
+    if ($belum !== null) {
+        $this->dao->update($belum, $data); // status jadi Menunggu Verifikasi
+        return $belum;
+    }
+    return $this->dao->insert($data);
+});
 
         $detail = $this->dao->findDetail($id);
         $this->ws->emit('payment.created', $this->ringkas($detail));

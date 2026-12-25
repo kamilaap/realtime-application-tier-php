@@ -17,36 +17,71 @@ class PembayaranDAO extends Model
         return 'pembayaran';
     }
 
-    public function search(array $f, int $limit, int $offset): array
-    {
-        $where = [];
-        $p = [];
-        if (!empty($f['q'])) {
-            $where[] = '(b.kode_booking LIKE :q1 OR pl.nama LIKE :q2)';
-            $p['q1'] = $p['q2'] = '%' . $f['q'] . '%';
-        }
-        if (!empty($f['id_status_bayar'])) {
-            $where[] = 'pb.id_status_bayar = :st';
-            $p['st'] = (int) $f['id_status_bayar'];
-        }
-        if (!empty($f['id_booking'])) {
-            $where[] = 'pb.id_booking = :bk';
-            $p['bk'] = (int) $f['id_booking'];
-        }
-        if (!empty($f['jenis_pembayaran'])) {
-            $where[] = 'pb.jenis_pembayaran = :jn';
-            $p['jn'] = $f['jenis_pembayaran'];
-        }
+    
+public function search(
+    array $f,
+    int $limit,
+    int $offset
+): array {
 
-        $sql = self::DETAIL . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY pb.id DESC';
-        return $this->paginate($sql, $p, $limit, $offset);
+    $where = [];
+    $params = [];
+
+    if (!empty($f['q'])) {
+        $where[] = '(b.kode_booking LIKE :q1 OR pl.nama LIKE :q2)';
+
+        $keyword = '%' . $f['q'] . '%';
+
+        $params['q1'] = $keyword;
+        $params['q2'] = $keyword;
     }
+
+    if (!empty($f['id_status_bayar'])) {
+        $where[] = 'pb.id_status_bayar = :st';
+        $params['st'] = (int) $f['id_status_bayar'];
+    }
+
+    if (!empty($f['id_booking'])) {
+        $where[] = 'pb.id_booking = :bk';
+        $params['bk'] = (int) $f['id_booking'];
+    }
+
+    if (!empty($f['jenis_pembayaran'])) {
+        $where[] = 'pb.jenis_pembayaran = :jn';
+        $params['jn'] = $f['jenis_pembayaran'];
+    }
+
+    $sql = self::DETAIL;
+
+    if (!empty($where)) {
+        $sql .= ' WHERE ' . implode(' AND ', $where);
+    }
+
+    $sql .= ' ORDER BY pb.id DESC';
+
+    return $this->paginate(
+        $sql,
+        $params,
+        $limit,
+        $offset
+    );
+}
+
 
     public function findDetail(int $id): ?array
     {
         $row = $this->run(self::DETAIL . ' WHERE pb.id = :id', ['id' => $id])->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
     }
+
+    public function findBelumBayar(int $idBooking): ?int
+{
+    $id = $this->run(
+        'SELECT id FROM pembayaran WHERE id_booking = :bk AND id_status_bayar = 1 ORDER BY id LIMIT 1',
+        ['bk' => $idBooking]
+    )->fetchColumn();
+    return $id === false ? null : (int) $id;
+}
 
     public function listByBooking(int $idBooking): array
     {

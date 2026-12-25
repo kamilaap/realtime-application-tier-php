@@ -142,9 +142,12 @@ class App
             try {
                 $controller = $this->controller($controllerName);
 
-                // Teruskan filter tanggal dari query string ke LaporanController.
-                // Contoh: /api/laporan?start_date=2025-12-01&end_date=2025-12-31
-                if ($controllerName === 'laporan' && $action === 'index') {
+                // Dashboard dan laporan menerima filter melalui query string.
+                // Contoh laporan: /api/laporan?start_date=2025-12-01&end_date=2025-12-31
+                if (
+                    in_array($controllerName, ['dashboard', 'laporan'], true)
+                    && $action === 'index'
+                ) {
                     $result = $controller->$action($_GET);
                 } else {
                     $result = $controller->$action(...$matches);

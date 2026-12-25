@@ -1,11 +1,14 @@
 <?php
+require_once __DIR__ . '/WebSocketService.php';
 class MetodePembayaranService
 {
     private $metode;
+    private WebSocketService $webSocket;
 
     public function __construct($db)
     {
         $this->metode = new MetodePembayaran($db);
+        $this->webSocket = new WebSocketService();
     }
 
     public function getAll()
@@ -68,16 +71,9 @@ class MetodePembayaranService
 
     private function notifyRealTime(string $action, $id): void
     {
-        $context = stream_context_create(['http' => [
-            'method' => 'POST',
-            'header' => "Content-Type: application/json\r\n",
-            'content' => json_encode([
-                'event' => 'metode.updated',
-                'data' => ['action' => $action, 'id' => (int) $id]
-            ]),
-            'timeout' => 3.0,
-            'ignore_errors' => true
-        ]]);
-        @file_get_contents('http://localhost:3000/notify', false, $context);
+        $this->webSocket->emit('metode.updated', [
+            'action' => $action,
+            'id' => (int) $id,
+        ]);
     }
 }

@@ -6,10 +6,12 @@ require_once __DIR__ . '/../services/WebSocketService.php';
 class MaintenanceController
 {
     private $maintenanceService;
+    private WebSocketService $webSocket;
 
     public function __construct($db)
     {
         $this->maintenanceService = new \MaintenanceService($db);
+        $this->webSocket = new WebSocketService();
     }
 
     private function response($status, $message, $data = null)
@@ -64,7 +66,7 @@ class MaintenanceController
 
             $result = $this->maintenanceService->createMaintenance($input);
 
-            (new \WebSocketService())->emit('maintenance.created', [
+            $this->webSocket->emit('maintenance.created', [
                 'id' => $result['id'],
                 'status' => $result['status']
             ]);
@@ -86,7 +88,7 @@ class MaintenanceController
 
             $result = $this->maintenanceService->updateMaintenance($id, $input);
 
-            (new \WebSocketService())->emit('maintenance.updated', [
+            $this->webSocket->emit('maintenance.updated', [
                 'id' => $result['id'],
                 'status' => $result['status']
             ]);
@@ -110,7 +112,7 @@ class MaintenanceController
             $result = $this->maintenanceService
                 ->updateMaintenanceStatus($id, $input['status']);
 
-            (new \WebSocketService())->emit('maintenance.status_updated', [
+            $this->webSocket->emit('maintenance.status_updated', [
                 'id' => $result['id'],
                 'status' => $result['status']
             ]);
@@ -126,6 +128,7 @@ class MaintenanceController
     {
         try {
             $this->maintenanceService->deleteMaintenance($id);
+            $this->webSocket->emit('maintenance.deleted', ['id' => (int) $id]);
             $this->response(200, 'Maintenance berhasil dihapus');
         } catch (Exception $e) {
             $status = $e->getMessage() === 'Data maintenance tidak ditemukan' ? 404 : 400;
